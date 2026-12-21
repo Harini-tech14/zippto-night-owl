@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.streamlit/secrets.toml
+
+# raw dataset is large and provided by the challenge; processed outputs are reproducible
+data/raw/*.csv
+data/processed/*.parquet
+data/processed/*.csv
+!data/processed/cleaning_log.json
+
+# original extracted dataset files at repo root (kept locally, not committed)
+/*.csv
+/*.json
+/questions.md
