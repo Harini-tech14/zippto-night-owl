@@ -192,15 +192,19 @@ if fc_path.exists():
             .groupby("order_date").size().rename("orders"))
     hist.index = pd.to_datetime(hist.index)
     hist = hist.rename_axis("date").reset_index()
-    fig = px.line(hist, x="date", y="orders", name="Actual",
-                  line_shape="linear")
-    fig.add_scatter(x=pd.concat([hist["date"].tail(1), fc["date"]]),
-                    y=pd.concat([hist["orders"].tail(1), fc["night_orders_forecast"]]),
-                    mode="lines", name="Forecast", line=dict(dash="dash"))
-    fig.add_scatter(x=pd.concat([fc["date"], fc["date"].iloc[::-1]]),
-                    y=pd.concat([fc["pi95_upper"], fc["pi95_lower"].iloc[::-1]]),
-                    fill="toself", fillcolor="rgba(123,44,191,0.15)",
-                    line=dict(color="rgba(0,0,0,0)"), name="95% PI")
+    fig = px.line(hist, x="date", y="orders", line_shape="linear")
+    fig.update_traces(name="Actual", showlegend=True)
+    fig.add_scatter(
+        x=list(pd.concat([hist["date"].tail(1), fc["date"]])),
+        y=list(pd.concat([hist["orders"].tail(1),
+                          fc["night_orders_forecast"]])),
+        mode="lines", name="Forecast", line=dict(dash="dash"),
+        showlegend=True)
+    fig.add_scatter(
+        x=list(pd.concat([fc["date"], fc["date"].iloc[::-1]])),
+        y=list(pd.concat([fc["pi95_upper"], fc["pi95_lower"].iloc[::-1]])),
+        fill="toself", fillcolor="rgba(123,44,191,0.15)",
+        line=dict(color="rgba(0,0,0,0)"), name="95% PI", showlegend=True)
     fig.update_layout(height=320, xaxis_title="", yaxis_title="Night orders / day")
     st.plotly_chart(fig, use_container_width=True)
     fs = json.loads((ROOT / "reports" / "forecast_summary.json").read_text())
