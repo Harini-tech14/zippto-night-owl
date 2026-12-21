@@ -19,8 +19,19 @@ st.set_page_config(page_title="Zippto Night Owl", layout="wide",
                    page_icon="🌙")
 
 
+REQUIRED = ["orders_clean.parquet", "order_margins.parquet",
+            "experiment_assignment.parquet", "customers.parquet"]
+
+
 @st.cache_data
 def load():
+    missing = [f for f in REQUIRED if not (PROC / f).exists()]
+    if missing:
+        st.error(f"Missing processed data files: {missing}\n\n"
+                 f"Expected under {PROC}. On Streamlit Community Cloud the "
+                 "parquet files must be committed to the repo (they are NOT "
+                 "regenerated there — data/raw is not deployed).")
+        st.stop()
     orders = pd.read_parquet(PROC / "orders_clean.parquet")
     margins = pd.read_parquet(PROC / "order_margins.parquet")
     exp = pd.read_parquet(PROC / "experiment_assignment.parquet")

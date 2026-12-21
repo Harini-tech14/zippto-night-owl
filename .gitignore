@@ -4,10 +4,12 @@ __pycache__/
 .streamlit/secrets.toml
 
 # raw dataset is large and provided by the challenge; processed outputs are reproducible
+# NOTE: processed parquet files ARE committed so the Streamlit Cloud deployment
+# has data at runtime (the dashboard cannot run the cleaning pipeline there
+# because data/raw is not shipped). Total ~35 MB, well under repo limits.
 data/raw/*.csv
-data/processed/*.parquet
 data/processed/*.csv
-!data/processed/cleaning_log.json
+!data/processed/unit_econ_summary.csv
 
 # original extracted dataset files at repo root (kept locally, not committed)
 /*.csv
