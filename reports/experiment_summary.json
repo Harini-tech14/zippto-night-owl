@@ -67,6 +67,27 @@
       "free_delivery": 0.3027
     }
   },
+  "balance_prelaunch": [
+    {
+      "experiment_group": "control",
+      "users": 20902,
+      "pre_orders_per_user": 3.414,
+      "pre_gmv_per_user": 1972.911
+    },
+    {
+      "experiment_group": "free_delivery",
+      "users": 21098,
+      "pre_orders_per_user": 3.408,
+      "pre_gmv_per_user": 1961.779
+    }
+  ],
+  "novelty_test": {
+    "slope_per_week": -0.00337,
+    "p_value": 0.0018013115443753919,
+    "lift_wk9": 0.029,
+    "lift_wk16": -0.0,
+    "interpretation": "lift decays significantly"
+  },
   "weekly_night_orders_per_user": [
     {
       "week": 9,

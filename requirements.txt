@@ -5,3 +5,10 @@ streamlit>=1.35
 plotly>=5.20
 scipy>=1.12
 numpy>=1.26
+tabulate>=0.9
+
+# Ask-the-Data GenAI layer (only the provider you configure is used at runtime;
+# set ASK_PROVIDER + the matching *_API_KEY in Streamlit Secrets)
+google-genai>=1.0
+openai>=1.40
+anthropic>=0.40

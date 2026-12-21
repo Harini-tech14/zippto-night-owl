@@ -70,6 +70,9 @@ def two_prop_z(x1, n1, x2, n2):
 def main():
     users, sl = per_user_table()
     exp = pd.read_parquet(PROC / "experiment_assignment.parquet")
+    orders = pd.read_parquet(PROC / "orders_clean.parquet",
+                             columns=["status", "period", "customer_id",
+                                      "order_id", "gmv"])
     out = {}
 
     groups = {}
@@ -121,6 +124,40 @@ def main():
            .groupby(["experiment_group", "city"]).size().unstack(fill_value=0))
     bal_pct = bal.div(bal.sum(axis=1), axis=0).round(4)
 
+    # --- balance: pre-launch behaviour (should be ~identical if randomised) -----------
+    pre = orders[(orders["status"] == "DELIVERED")
+                 & (orders["period"] == "pre_launch")]
+    pre_agg = pre.groupby("customer_id").agg(pre_orders=("order_id", "size"),
+                                             pre_gmv=("gmv", "sum")).reset_index()
+    pre_users = exp.merge(pre_agg, on="customer_id", how="left")
+    for c in ["pre_orders", "pre_gmv"]:
+        pre_users[c] = pre_users[c].fillna(0)
+    pre_balance = pre_users.groupby("experiment_group").agg(
+        users=("customer_id", "size"),
+        pre_orders_per_user=("pre_orders", "mean"),
+        pre_gmv_per_user=("pre_gmv", "mean")).round(3)
+
+    # --- formal novelty test: is the weekly lift decaying? ------------------------------
+    # per-user night orders by week x group -> OLS of (FD - control) on week
+    wk_long = (sl[sl["is_night"]]
+               .assign(week=lambda d: ((d["created_at_ist"]
+                                        - pd.Timestamp("2026-08-03", tz="Asia/Kolkata"))
+                                       .dt.days // 7) + 1)
+               .merge(exp[["customer_id", "experiment_group"]], on="customer_id"))
+    wk_counts = (wk_long.groupby(["week", "experiment_group"])
+                 .size().unstack(fill_value=0))
+    wk_counts["diff_per_user"] = (
+        wk_counts["free_delivery"] / len(fd)
+        - wk_counts["control"] / len(ct))
+    slope, intercept, r, p_nov, se = stats.linregress(
+        wk_counts.index.astype(float), wk_counts["diff_per_user"])
+    novelty = {"slope_per_week": round(float(slope), 5),
+               "p_value": float(p_nov),
+               "lift_wk9": round(float(wk_counts["diff_per_user"].iloc[0]), 4),
+               "lift_wk16": round(float(wk_counts["diff_per_user"].iloc[-1]), 4),
+               "interpretation": ("lift decays significantly" if p_nov < 0.05
+                                  else "no significant decay")}
+
     # --- weekly novelty: night orders per assigned user by ISO week ---------------------
     wk = (sl[sl["is_night"]]
           .assign(week=lambda d: ((d["created_at_ist"] - pd.Timestamp("2026-08-03", tz="Asia/Kolkata")).dt.days // 7) + 1)
@@ -146,6 +183,8 @@ def main():
         "conversion_test": {"z": round(z, 3), "p_value": float(p_conv)},
         "margin_per_user_test": {"welch_t": round(t_m, 3), "p_value": float(p_m)},
         "balance_city_pct": bal_pct.to_dict(),
+        "balance_prelaunch": pre_balance.reset_index().to_dict("records"),
+        "novelty_test": novelty,
         "weekly_night_orders_per_user": weekly.reset_index().to_dict("records"),
     }
     (REP / "experiment_summary.json").write_text(json.dumps(summary, indent=2))

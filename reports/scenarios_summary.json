@@ -1,0 +1,8 @@
+{
+  "night_orders": 29343,
+  "current_margin_per_order": -24.36,
+  "current_total_margin": -714893.0,
+  "mean_current_delivery_fee": 11.58,
+  "breakeven_flat_fee_inr": 35.94,
+  "note": "Scenario assumes every night order pays the flat fee; ignores demand elasticity (higher fee may reduce night orders)."
+}

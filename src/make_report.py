@@ -89,6 +89,9 @@ def main():
     memo = (REP / "cfo_memo.md").read_text(encoding="utf-8")
     dq = (REP / "data_quality_report.md").read_text(encoding="utf-8")
     exp = json.loads((REP / "experiment_summary.json").read_text())
+    fc = json.loads((REP / "forecast_summary.json").read_text())
+    sc = json.loads((REP / "scenarios_summary.json").read_text())
+    scen = pd_read_csv(REP / "scenarios.csv")
 
     rows = "".join(
         (f"<tr><td>{i}</td><td>{html.escape(str(r.question))}</td>"
@@ -137,8 +140,36 @@ Executed on cleaned parquet via DuckDB (<code>src/analysis.py</code>).</p>
 (Welch t=6.39, p≈1.7e-10; Poisson rate-ratio CI [1.12, 1.18]).
 Conversion is identical (~89.5% both arms) — the waiver shifts <i>when</i> existing
 customers order. Margin per user is significantly <b>lower</b> in treatment
-(₹302 vs ₹316, p≈4e-6), and the weekly lift decays from +37% (week 9) to ~0%
-(week 16) — a fading novelty effect.</p>
+(₹302 vs ₹316, p≈4e-6).</p>
+<p><b>Randomisation balance:</b> pre-launch orders/user 3.41 (control) vs 3.41
+(free_delivery); pre-launch GMV/user ₹1,973 vs ₹1,962 — effectively identical,
+confirming randomisation. City mix also balanced (~34/30/18/18% across
+Bengaluru/Mumbai/Gurugram/Hyderabad in both arms).</p>
+<p><b>Novelty effect — now formally tested:</b> the weekly lift declines by
+{exp['novelty_test']['slope_per_week']} orders/user/week
+(p={exp['novelty_test']['p_value']:.4f}) — from +{exp['novelty_test']['lift_wk9']}
+in week 9 to {exp['novelty_test']['lift_wk16']} by week 16.
+{exp['novelty_test']['interpretation'].capitalize()}: the promo's demand effect
+is fading, consistent with novelty rather than durable habit formation.</p>
+
+<h2>Four-week night-demand forecast</h2>
+<p>Additive damped Holt-Winters exponential smoothing (weekly seasonality,
+SSE-minimised) on 56 days of night orders since launch.</p>
+<table><tr><th>Metric</th><th>Value</th></tr>
+<tr><td>History</td><td>{fc['history_days']} days · {fc['history_total_night_orders']:,} night orders</td></tr>
+<tr><td>Forecast (next 28 days)</td><td><b>{fc['forecast_4w_total']:,.0f} night orders</b> (~{fc['forecast_4w_daily_mean']:.0f}/day)</td></tr>
+<tr><td>vs last 28 days</td><td>{fc['vs_last28d_pct']:+.1f}%</td></tr>
+<tr><td>95% PI (total)</td><td>{fc['pi95_total_lower']:,.0f} – {fc['pi95_total_upper']:,.0f}</td></tr>
+</table>
+<p class="small">{fc['caveat']}</p>
+
+<h2>Night-fee scenarios</h2>
+<p>If every night order paid a flat delivery fee of X (current mean fee ₹{sc['mean_current_delivery_fee']:.2f};
+breakeven flat fee ≈ <b>₹{sc['breakeven_flat_fee_inr']:.0f}</b>):</p>
+<table><tr><th>Flat night fee (₹)</th><th>Margin / order (₹)</th><th>Total margin (₹)</th><th>vs current (₹)</th></tr>
+{''.join(f"<tr><td>{getattr(r,'night_delivery_fee_inr')}</td><td>{getattr(r,'margin_per_order')}</td><td>{float(getattr(r,'total_margin')):,.0f}</td><td>{float(getattr(r,'vs_current_total')):+,.0f}</td></tr>" for r in scen)}
+</table>
+<p class="small">{sc['note']}</p>
 
 <h2>Data quality summary</h2>
 {md_to_html(dq)}

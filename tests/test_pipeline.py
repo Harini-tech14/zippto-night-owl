@@ -33,3 +33,24 @@ def test_margin_components():
             .abs().max() < 1e-6)
     # refunds only ever reduce revenue
     assert (m["refund_net_revenue"] <= 1e-9).all()
+
+
+def test_forecast_output():
+    import pandas as pd
+    fc = pd.read_csv(ROOT / "reports" / "forecast_4week.csv")
+    assert len(fc) == 28
+    assert (fc["night_orders_forecast"] > 0).all()
+    assert (fc["pi95_lower"] <= fc["night_orders_forecast"]).all()
+    assert (fc["night_orders_forecast"] <= fc["pi95_upper"]).all()
+
+
+def test_scenarios_breakeven():
+    import json
+    s = json.loads((ROOT / "reports" / "scenarios_summary.json").read_text())
+    assert s["night_orders"] > 0
+    assert 0 < s["breakeven_flat_fee_inr"] < 200
+    # a flat fee at breakeven should give ~zero margin per order
+    import pandas as pd
+    sc = pd.read_csv(ROOT / "reports" / "scenarios.csv")
+    near = sc.iloc[(sc["margin_per_order"].abs()).argmin()]
+    assert abs(near["margin_per_order"]) < 15

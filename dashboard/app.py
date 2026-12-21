@@ -5,6 +5,9 @@ Data: data/processed/*.parquet (produced by src/data_cleaning.py +
 src/unit_economics.py)
 """
 
+import json
+import os
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -87,7 +90,7 @@ st.title("Zippto Night Owl — Late-Night Order Economics")
 st.caption("Cleaned delivered orders · timestamps IST · night = 00:00–04:00 IST · "
            "since launch = on/after 28 Sep 2026")
 
-c1, c2, c3, c4, c5, c6, c7 = st.columns(7)
+c1, c2, c3, c4, c5, c6, c7, c8 = st.columns(8)
 c1.metric("Orders", f"{len(f):,}")
 c2.metric("GMV", f"₹{f['gmv'].sum()/1e7:.2f} Cr")
 c3.metric("AOV", f"₹{f['gmv'].mean():,.0f}")
@@ -95,8 +98,11 @@ c4.metric("Margin / order", f"₹{f['margin'].mean():,.2f}",
           delta=f"night ₹{night['margin'].mean():,.0f}" if len(night) else None)
 c5.metric("Night share", f"{100*len(night)/max(len(f),1):.1f}%")
 cust_n = f.groupby("customer_id").size()
-c6.metric("Repeat rate", f"{100*(cust_n>1).mean():.1f}%")
-c7.metric("On-time %", f"{100*(f['delivered_minutes']<=f['promised_minutes']).mean():.1f}%")
+c6.metric("Repeat rate (all orders)", f"{100*(cust_n>1).mean():.1f}%")
+night_cust = night.groupby("customer_id").size() if len(night) else pd.Series(dtype=int)
+c7.metric("Night repeat rate", f"{100*(night_cust>1).mean():.1f}%" if len(night_cust) else "—")
+c7.caption("customers with ≥2 night orders")
+c8.metric("On-time %", f"{100*(f['delivered_minutes']<=f['promised_minutes']).mean():.1f}%")
 
 st.divider()
 
@@ -178,10 +184,38 @@ with col6:
                       xaxis_title="")
     st.plotly_chart(fig, use_container_width=True)
 
+st.subheader("Night demand — history + 4-week forecast")
+fc_path = ROOT / "reports" / "forecast_4week.csv"
+if fc_path.exists():
+    fc = pd.read_csv(fc_path, parse_dates=["date"])
+    hist = (df[df["is_night"] & df["is_since_launch"]]
+            .groupby("order_date").size().rename("orders"))
+    hist.index = pd.to_datetime(hist.index)
+    hist = hist.rename_axis("date").reset_index()
+    fig = px.line(hist, x="date", y="orders", name="Actual",
+                  line_shape="linear")
+    fig.add_scatter(x=pd.concat([hist["date"].tail(1), fc["date"]]),
+                    y=pd.concat([hist["orders"].tail(1), fc["night_orders_forecast"]]),
+                    mode="lines", name="Forecast", line=dict(dash="dash"))
+    fig.add_scatter(x=pd.concat([fc["date"], fc["date"].iloc[::-1]]),
+                    y=pd.concat([fc["pi95_upper"], fc["pi95_lower"].iloc[::-1]]),
+                    fill="toself", fillcolor="rgba(123,44,191,0.15)",
+                    line=dict(color="rgba(0,0,0,0)"), name="95% PI")
+    fig.update_layout(height=320, xaxis_title="", yaxis_title="Night orders / day")
+    st.plotly_chart(fig, use_container_width=True)
+    fs = json.loads((ROOT / "reports" / "forecast_summary.json").read_text())
+    st.caption(f"Holt-Winters (weekly seasonality). 4-week forecast: "
+               f"**{fs['forecast_4w_total']:,.0f}** night orders "
+               f"({fs['vs_last28d_pct']:+.1f}% vs last 28 days). "
+               f"{fs['caveat']}")
+else:
+    st.info("Run `python src/forecast.py` to generate the forecast.")
+
 st.divider()
 
 # ---------------- drill-downs --------------------------------------------------
-tab1, tab2, tab3 = st.tabs(["City", "Store / hour band", "Order-level"])
+tab1, tab2, tab3, tab4 = st.tabs(
+    ["City", "Store / hour band", "Order-level", "Ask the Data"])
 
 with tab1:
     st.subheader("City summary")
@@ -219,3 +253,55 @@ with tab3:
     st.download_button("Download filtered orders (CSV)",
                        f[cols].to_csv(index=False),
                        "night_owl_orders.csv", "text/csv")
+
+with tab4:
+    st.subheader("Ask the Data")
+    st.caption("Ask a question in plain English — GenAI writes a SQL query, "
+               "DuckDB runs it on the cleaned data, and the AI explains the "
+               "verified result. Every number comes from the database.")
+
+    provider = os.environ.get("ASK_PROVIDER", "gemini")
+    key_name = {"gemini": "GEMINI_API_KEY", "openai": "OPENAI_API_KEY",
+                "anthropic": "ANTHROPIC_API_KEY"}.get(provider)
+    has_key = bool(key_name and os.environ.get(key_name))
+
+    if not has_key:
+        st.info("Set `ASK_PROVIDER` and the matching API key "
+                f"(`{key_name}`) in Streamlit Secrets to enable. "
+                "Provider-agnostic: gemini | openai | anthropic.")
+    else:
+        st.caption(f"Provider: `{provider}`")
+        if "chat" not in st.session_state:
+            st.session_state.chat = []
+        for msg in st.session_state.chat:
+            with st.chat_message(msg["role"]):
+                st.markdown(msg["content"])
+                if msg.get("sql"):
+                    with st.expander("SQL used"):
+                        st.code(msg["sql"], language="sql")
+        if q := st.chat_input("e.g. Which city loses the most money at night?"):
+            st.session_state.chat.append({"role": "user", "content": q})
+            with st.chat_message("user"):
+                st.markdown(q)
+            with st.chat_message("assistant"):
+                with st.spinner("Querying the data..."):
+                    try:
+                        sys.path.insert(0, str(ROOT / "src"))
+                        import ask_data
+                        out = ask_data.answer(q)
+                    except Exception as e:
+                        out = None
+                        err = str(e)
+                if out is None:
+                    st.error(f"Could not answer: {err}")
+                    st.session_state.chat.append(
+                        {"role": "assistant", "content": f"Error: {err}"})
+                else:
+                    st.markdown(out["explanation"])
+                    st.dataframe(out["result"], use_container_width=True,
+                                 hide_index=True)
+                    with st.expander("SQL used"):
+                        st.code(out["sql"], language="sql")
+                    st.session_state.chat.append({
+                        "role": "assistant", "content": out["explanation"],
+                        "sql": out["sql"]})

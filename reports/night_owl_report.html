@@ -78,8 +78,36 @@ Executed on cleaned parquet via DuckDB (<code>src/analysis.py</code>).</p>
 (Welch t=6.39, p≈1.7e-10; Poisson rate-ratio CI [1.12, 1.18]).
 Conversion is identical (~89.5% both arms) — the waiver shifts <i>when</i> existing
 customers order. Margin per user is significantly <b>lower</b> in treatment
-(₹302 vs ₹316, p≈4e-6), and the weekly lift decays from +37% (week 9) to ~0%
-(week 16) — a fading novelty effect.</p>
+(₹302 vs ₹316, p≈4e-6).</p>
+<p><b>Randomisation balance:</b> pre-launch orders/user 3.41 (control) vs 3.41
+(free_delivery); pre-launch GMV/user ₹1,973 vs ₹1,962 — effectively identical,
+confirming randomisation. City mix also balanced (~34/30/18/18% across
+Bengaluru/Mumbai/Gurugram/Hyderabad in both arms).</p>
+<p><b>Novelty effect — now formally tested:</b> the weekly lift declines by
+-0.00337 orders/user/week
+(p=0.0018) — from +0.029
+in week 9 to -0.0 by week 16.
+Lift decays significantly: the promo's demand effect
+is fading, consistent with novelty rather than durable habit formation.</p>
+
+<h2>Four-week night-demand forecast</h2>
+<p>Additive damped Holt-Winters exponential smoothing (weekly seasonality,
+SSE-minimised) on 56 days of night orders since launch.</p>
+<table><tr><th>Metric</th><th>Value</th></tr>
+<tr><td>History</td><td>56 days · 29,343 night orders</td></tr>
+<tr><td>Forecast (next 28 days)</td><td><b>14,143 night orders</b> (~505/day)</td></tr>
+<tr><td>vs last 28 days</td><td>-1.0%</td></tr>
+<tr><td>95% PI (total)</td><td>8,828 – 19,458</td></tr>
+</table>
+<p class="small">Assumes current demand persists. Free-delivery lift was decaying through week 16; if it keeps fading, actuals may land below the point forecast.</p>
+
+<h2>Night-fee scenarios</h2>
+<p>If every night order paid a flat delivery fee of X (current mean fee ₹11.58;
+breakeven flat fee ≈ <b>₹36</b>):</p>
+<table><tr><th>Flat night fee (₹)</th><th>Margin / order (₹)</th><th>Total margin (₹)</th><th>vs current (₹)</th></tr>
+<tr><td>0</td><td>-35.94</td><td>-1,054,618</td><td>-339,725</td></tr><tr><td>10</td><td>-25.94</td><td>-761,188</td><td>-46,295</td></tr><tr><td>15</td><td>-20.94</td><td>-614,473</td><td>+100,420</td></tr><tr><td>25</td><td>-10.94</td><td>-321,043</td><td>+393,850</td></tr><tr><td>35</td><td>-0.94</td><td>-27,613</td><td>+687,280</td></tr><tr><td>50</td><td>14.06</td><td>412,532</td><td>+1,127,425</td></tr>
+</table>
+<p class="small">Scenario assumes every night order pays the flat fee; ignores demand elasticity (higher fee may reduce night orders).</p>
 
 <h2>Data quality summary</h2>
 <h1>Data Quality Report — Zippto Night Owl</h1>

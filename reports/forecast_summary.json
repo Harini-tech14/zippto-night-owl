@@ -1,0 +1,19 @@
+{
+  "method": "Additive damped Holt-Winters exponential smoothing (level + trend + weekly seasonality period=7), SSE-minimised, implemented in-file",
+  "history_days": 56,
+  "history_total_night_orders": 29343,
+  "last_28d_mean_per_day": 510.0,
+  "forecast_4w_total": 14142.8,
+  "forecast_4w_daily_mean": 505.1,
+  "vs_last28d_pct": -1.0,
+  "pi95_total_lower": 8827.8,
+  "pi95_total_upper": 19457.8,
+  "caveat": "Assumes current demand persists. Free-delivery lift was decaying through week 16; if it keeps fading, actuals may land below the point forecast.",
+  "smoothing_params": {
+    "alpha": 0.1332,
+    "beta": 0.5602,
+    "gamma": 0.01,
+    "phi": 0.5,
+    "residual_sigma": 26.791
+  }
+}

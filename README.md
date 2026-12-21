@@ -23,7 +23,15 @@ experiment readout, a Streamlit dashboard and a CFO memo.
 - **Night repeat rate: 85.7%** — night customers reorder far more than typical.
 - **Experiment:** free delivery lifts night orders per assigned user by
   **+14.9%** (p ≈ 2e-10) but *lowers* margin per user (₹302 vs ₹316) and the
-  lift decays toward zero by week 16 — a fading novelty effect.
+  lift decays toward zero by week 16 — a **formally tested** novelty effect
+  (slope −0.0034/user/week, p=0.0018).
+- **Forecast:** Holt-Winters on 56 days of night orders → ~505 night
+  orders/day over the next 4 weeks (~14.1K total, −1% vs last 28d).
+- **Pricing:** breakeven flat night delivery fee ≈ **₹36**; at ₹50 fee night
+  margin flips to +₹14/order.
+- **Ask-the-Data (GenAI bonus):** natural-language → validated read-only SQL →
+  DuckDB → LLM explanation grounded only in query results. Provider-agnostic
+  (`ASK_PROVIDER=gemini|openai|anthropic`, key via Streamlit Secrets).
 - **Decision (see `reports/cfo_memo.md`): MODIFY** — reprice night, fix
   store-night cost, don't expand the free-delivery promo.
 
@@ -37,7 +45,12 @@ src/
   data_validation.py 17 automated consistency checks
   unit_economics.py  order-level contribution margin + store-night allocation
   analysis.py        the 12 business questions (DuckDB)
-  experiment_analysis.py  A/B readout: lift, CIs, significance, weekly trend
+  experiment_analysis.py  A/B readout: lift, CIs, significance, weekly trend,
+                          pre-launch balance checks, novelty-decay test
+  forecast.py           4-week night-demand forecast (Holt-Winters, in-file)
+  scenarios.py          night-fee profitability scenarios
+  ask_data.py           GenAI ask-the-data: NL -> SQL -> verified answer
+  make_report.py        HTML + PDF report generator
 sql/business_questions.sql   every question as a standalone SQL query
 dashboard/app.py     Streamlit dashboard (`streamlit run dashboard/app.py`)
 reports/             answers table, DQ report, validation results, CFO memo
@@ -70,15 +83,24 @@ python src/data_cleaning.py        # needs data/raw/*.csv
 python src/unit_economics.py
 python src/analysis.py             # writes reports/answers.csv + .md
 python src/experiment_analysis.py
+python src/forecast.py              # 4-week night forecast
+python src/scenarios.py             # night-fee scenarios
 python src/data_validation.py      # 17 checks
 pytest tests/ -q
+python src/make_report.py           # regenerates reports/night_owl_report.{html,pdf}
 streamlit run dashboard/app.py
 ```
 
 ## AI usage & judgment (honest disclosure)
-- AI assisted with pipeline scaffolding and dashboard code; **every number was
-  recomputed and cross-checked** — the 17 validation checks and the SQL answer
-  table exist precisely so results don't depend on trusting generated code.
+- **Ask-the-Data feature** (`src/ask_data.py` + dashboard "Ask the Data" tab):
+  a real LLM call (Gemini/OpenAI/Anthropic) converts the question to SQL; the
+  SQL is validated (SELECT-only, whitelisted tables) and executed on the
+  cleaned parquet data; a second LLM call explains **only the returned rows**,
+  so no figure can be invented. API key lives in Streamlit Secrets.
+- AI also assisted with pipeline scaffolding and dashboard code; **every number
+  was recomputed and cross-checked** — the 17 validation checks and the SQL
+  answer table exist precisely so results don't depend on trusting generated
+  code.
 - One place AI-style assumptions could have gone wrong: whether refund rows
   count as "delivered orders" (they don't — they're `-R` rows) and whether UTC
   timestamps needed conversion (they did — verified via duplicate pairs that
