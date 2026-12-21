@@ -1,0 +1,9 @@
+{
+  "night_users": 8968,
+  "day_only_users": 28612,
+  "night_users_day_orders_per_user": 3.985,
+  "day_only_users_orders_per_user": 3.968,
+  "night_users_total_orders_per_user": 6.711,
+  "night_users_day_aov": 574.72,
+  "day_only_aov": 575.46
+}

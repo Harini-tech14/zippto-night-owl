@@ -1,0 +1,16 @@
+{
+  "raw_rows": 340249,
+  "rows_utc_timestamp": 102224,
+  "rows_ist_timestamp": 238025,
+  "unmapped_city_values": [],
+  "test_rows_removed": 917,
+  "rows_before_dedupe": 339332,
+  "same_order_id_conflicting_rows_groups": 0,
+  "duplicate_order_ids": 2558,
+  "duplicate_order_rows_removed": 2558,
+  "exact_duplicate_rows_removed": 1127,
+  "rows_after_cleaning": 335647,
+  "delivered_orders": 316981,
+  "refund_rows": 10005,
+  "cancelled_rows": 8661
+}

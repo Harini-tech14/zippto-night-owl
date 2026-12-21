@@ -1,0 +1,112 @@
+{
+  "groups": {
+    "free_delivery": {
+      "assigned_users": 21098,
+      "converted_users": 18882,
+      "conversion_pct": 89.497,
+      "night_orders_per_user": 0.7467,
+      "total_night_orders": 15754,
+      "orders_per_ordering_user": 4.694,
+      "aov": 558.59,
+      "margin_per_order": 71.89,
+      "margin_per_user": 301.97
+    },
+    "control": {
+      "assigned_users": 20902,
+      "converted_users": 18698,
+      "conversion_pct": 89.456,
+      "night_orders_per_user": 0.6501,
+      "total_night_orders": 13589,
+      "orders_per_ordering_user": 4.551,
+      "aov": 558.15,
+      "margin_per_order": 77.72,
+      "margin_per_user": 316.41
+    }
+  },
+  "primary": {
+    "lift_pct": 14.85,
+    "welch_t": 6.391,
+    "welch_p": 1.6609750493178304e-10,
+    "diff_ci95": [
+      0.06696,
+      0.12619
+    ],
+    "lift_ci95_pct": [
+      10.3,
+      19.41
+    ],
+    "poisson_rate_ratio": 1.1485,
+    "poisson_rr_ci95": [
+      1.1225,
+      1.1752
+    ]
+  },
+  "conversion_test": {
+    "z": 0.137,
+    "p_value": 0.8908904988649937
+  },
+  "margin_per_user_test": {
+    "welch_t": -4.617,
+    "p_value": 3.899585162131622e-06
+  },
+  "balance_city_pct": {
+    "Bengaluru": {
+      "control": 0.3406,
+      "free_delivery": 0.3439
+    },
+    "Gurugram": {
+      "control": 0.1817,
+      "free_delivery": 0.1767
+    },
+    "Hyderabad": {
+      "control": 0.1785,
+      "free_delivery": 0.1767
+    },
+    "Mumbai": {
+      "control": 0.2992,
+      "free_delivery": 0.3027
+    }
+  },
+  "weekly_night_orders_per_user": [
+    {
+      "week": 9,
+      "control_per_user": 0.0794,
+      "free_delivery_per_user": 0.1084
+    },
+    {
+      "week": 10,
+      "control_per_user": 0.0789,
+      "free_delivery_per_user": 0.1003
+    },
+    {
+      "week": 11,
+      "control_per_user": 0.0851,
+      "free_delivery_per_user": 0.0954
+    },
+    {
+      "week": 12,
+      "control_per_user": 0.079,
+      "free_delivery_per_user": 0.0904
+    },
+    {
+      "week": 13,
+      "control_per_user": 0.0801,
+      "free_delivery_per_user": 0.0883
+    },
+    {
+      "week": 14,
+      "control_per_user": 0.0815,
+      "free_delivery_per_user": 0.0917
+    },
+    {
+      "week": 15,
+      "control_per_user": 0.0819,
+      "free_delivery_per_user": 0.088
+    },
+    {
+      "week": 16,
+      "control_per_user": 0.0843,
+      "free_delivery_per_user": 0.0842
+    }
+  ]
+}

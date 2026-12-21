@@ -1,0 +1,18 @@
+check,passed,detail
+row_count_reconciliation,True,raw 340249 - test 917 - dup 3685 = 335647; got 335647
+unique_order_id,True,335647 unique of 335647
+all_timestamps_ist,True,tz=Asia/Kolkata
+no_null_timestamps,True,
+app_rows_naive_ist_format,True,
+night_window_0_to_4,True,
+utc_rows_reclassified_to_ist,True,UTC hours for night rows should be 18-23 (prev day) or 0-3
+no_test_orders,True,test rows dropped before parquet
+delivered_have_delivered_minutes,True,
+refund_rows_negative_gmv,True,
+refund_link_exists,True,
+canonical_cities,True,"['Bengaluru', 'Gurugram', 'Hyderabad', 'Mumbai']"
+margin_recomputes,True,margin == 0.22*(gmv-discount)+fee+refund_adj-rider-packaging-store_alloc
+store_cost_fully_allocated,True,"allocated 2,060,800 vs expected 2,060,800"
+experiment_50_50,True,"{'free_delivery': 0.5023, 'control': 0.4977}"
+all_order_customers_assigned,True,
+kpi_orders_match,True,"316,981"
