@@ -1,30 +1,30 @@
 # CFO Memo — Zippto Night Owl (00:00–04:00 IST delivery)
 
-**To:** CFO · **From:** Data Analytics · **Date:** 21 Dec 2026 · **Decision window:** 8 weeks of post-launch data, 4 cities
+**To:** CFO · **From:** Data Analytics · **Date:** 21 Dec 2026 · 8 weeks post-launch, 4 cities
 
-## Decision: MODIFY — do not kill night delivery yet, but fix the unit economics before scaling the promo
+## Decision: MODIFY
 
-Night orders are **margin-negative today (−₹24.4/order, −₹7.1 lakh since launch)**, driven almost entirely by the ₹2,300/night store fixed cost. But night customers are the stickiest segment we have, and the free-delivery experiment proves demand responds to incentives. The problem is pricing, not the concept.
+Night orders are **margin-negative today (−₹24.4/order, −₹7.1 lakh since launch)**, driven almost entirely by the ₹2,300/store-night fixed cost. But night customers are the stickiest segment we have, and the free-delivery experiment proves demand responds to incentives. The problem is pricing, not the concept.
 
 ## Three strongest findings
 
-1. **Night loses money per order; day pays for it.** Since launch: night = 29,343 orders, ₹139L GMV, **−₹24.36/order** (−₹7.15L total). Day = 144,383 orders, ₹831L GMV, **+₹94.88/order** (+₹1.37Cr). Night is negative in **every city** — worst Hyderabad −₹54.7, Gurugram −₹53.5, Mumbai −₹12.3, Bengaluru −₹4.7 (near breakeven). Night's *variable* margin before store cost is actually **+₹45.9/order** — the ₹2,300/store-night fixed cost (₹70/night-order) flips it negative.
+1. **Night loses money per order; day pays for it.** Night = 29,343 orders, ₹139L GMV, **−₹24.36/order** (−₹7.15L total); day = 144,383 orders, ₹831L GMV, **+₹94.88/order** (+₹1.37Cr). Negative in **every city** — worst Hyderabad −₹54.7, Gurugram −₹53.5, Mumbai −₹12.3, Bengaluru −₹4.7 (near breakeven). Night's *variable* margin before store cost is **+₹45.9/order** — the ₹70/night-order store cost flips it negative.
 
-2. **Night builds habit better than day.** Night repeat rate = **85.7%** (7,687 of 8,968 night customers ordered ≥2 nights). Night on-time delivery is **80.3% vs 66.6%** for day — the night operation is *better run* than daytime. Night AOV is lower (₹475 vs ₹575) and refund rate higher (2.72% vs 1.81% of GMV), but neither explains the gap — fixed store cost does.
+2. **Night builds habit better than day.** Repeat rate **85.7%** (7,687 of 8,968 night customers ordered ≥2 nights). On-time **80.3% vs 66.6%** for day — night ops are better run. AOV lower (₹475 vs ₹575) and refund rate higher (2.72% vs 1.81%), but neither explains the gap — fixed cost does.
 
-3. **Free delivery works for frequency, not profit — and the effect is decaying.** Night orders per assigned user: **0.747 vs 0.650 (+14.9% lift, p≈2e-10, 95% CI +10.3–19.4%)**. Conversion is unchanged (~89.5% both arms) — the fee waiver shifts *when* existing customers order, mostly into the money-losing window. Margin per user is **lower** in the treatment arm (₹302 vs ₹316, p≈4e-6). Weekly lift narrows steadily (week 9: +37% → week 16: ~0%) — a classic novelty effect that is fading.
+3. **Free delivery lifts frequency, not profit — and is decaying.** Night orders/user **0.747 vs 0.650 (+14.9% lift, p≈2e-10)**. Conversion flat (~89.5% both arms) — the waiver shifts *when* customers order into the loss-making window. Margin/user is **lower** in treatment (₹302 vs ₹316, p≈4e-6). Weekly lift +37% (wk 9) → ~0% (wk 16); formal decay test p=0.0018.
 
 ## City observations
-Bengaluru is closest to breakeven (−₹4.7/order) — candidate for a pilot of higher night fees or smaller store footprint. Hyderabad and Gurugram should be reviewed for store-night cost or demand density first.
+
+Bengaluru is closest to breakeven (−₹4.7/order) — pilot candidate for night fees or smaller store footprint. Hyderabad and Gurugram need store-cost/demand-density review first.
 
 ## Risks & limitations
-- 8 weeks of data; night demand may be seasonal (winter/festive skew untested).
-- Repeat-rate is correlational — night users may simply be heavier users overall.
-- If night is stopped, we lose the habit-building channel; the day-business may not recover that frequency.
-- Margin excludes marketing/subsidy costs beyond the delivery fee.
+
+8 weeks of data (seasonality untested); repeat rate is correlational; stopping night loses the habit-building channel; margin excludes non-fee subsidies.
 
 ## Recommended next steps
-1. **Re-price night**: test a night delivery fee (or higher platform fee) in Bengaluru + one weak city; target ≥₹25/order margin.
-2. **Renegotiate store-night cost** or convert to demand-gated staffing (open night shift only when ≥N orders booked).
-3. **Keep the experiment running** to confirm the novelty decay; do not expand free delivery to 100%.
-4. Revisit in 4 weeks with the demand forecast (week 16+ trajectory is flat-to-declining).
+
+1. **Re-price night**: pilot a night fee (breakeven ≈ ₹36; ₹50 → +₹14/order) in Bengaluru + one weak city; target ≥₹25/order margin.
+2. **Renegotiate store-night cost** or move to demand-gated staffing.
+3. **Keep the experiment running** to confirm decay; do not expand free delivery to 100%.
+4. Revisit in 4 weeks with the demand forecast.

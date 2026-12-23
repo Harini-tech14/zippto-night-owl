@@ -1,0 +1,13 @@
+question,sql_result,pdf_result,match,explanation
+Q1,"316,981","316,981",YES,COUNT(*) status='DELIVERED' on cleaned orders
+Q2,city=Bengaluru | gmv=32768928.7 | refunds=-645156.96 | net_gmv=32123771.74 ; city=Mumbai | gmv=29750190.0 | refunds=-586162.51 | net_gmv=29164027.49 ; city=Gurugram | gmv=17351666.92 | refunds=-334294.26 | net_gmv=17017372.66 ; city=Hyderabad | gmv=17133019.82 | refunds=-317167.3 | net_gmv=16815852.52,"Bengaluru: 32,123,772; Mumbai: 29,164,027; Gurugram: 17,017,373; Hyderabad: 16,815,853...",YES,"top city by net_gmv = Bengaluru (32,123,772)"
+Q3,16.89%,16.89%,YES,night delivered / all delivered since launch
+Q4,"night=475.08, day=575.3","night: Rs 475 (n=29,343); day: Rs 575 (n=144,383)",YES,AVG(gmv) by is_night since launch
+Q5,"{'day': 66.58, 'night': 80.31}",night: 80.31%; day: 66.58%,YES,delivered_minutes <= promised_minutes share
+Q6,"{'day': 94.88, 'night': -24.36}","day: Rs 94.88/order (total Rs 13,699,482, n=144,383); night: Rs -24.36/order (total Rs -714,893, n=29,343)...",YES,"AVG(margin) on order_margins, is_since_launch"
+Q7,Hyderabad margin=-54.67,"Hyderabad (Rs -54.67/order, n=5,061)",YES,city with min AVG(margin) among night orders since launch
+Q8,"85.72% (7,687 of 8,968)","85.72% (7,687 of 8,968 customers)",YES,customers with >=1 night order; share with >=2
+Q9,"{'day': 1.81, 'night': 2.719}",day: 1.81%; night: 2.719%,YES,ABS(refund gmv attributed to parent segment)/GMV
+Q10,"3,685 rows removed","3,685 (2,558 same-order_id variants + 1,127 byte-identical)",YES,"dedupe counts from cleaning_log.json (pipeline, not a query)"
+Q11,"102,224 rows","102,224",YES,created_at LIKE '%Z' count from cleaning_log.json
+Q12,fd=0.7467/user ct=0.6501/user lift=+14.86%,"free_delivery: 0.7467/user (15,754 orders, 21,098 users); control: 0.6501/user (13,589 orders, 20,902 users); lift = +14.86%",YES,night orders since launch / assigned users per group

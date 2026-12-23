@@ -81,6 +81,11 @@ code { background:#eee; padding:1px 4px; border-radius:3px; font-size:8.5pt; }
 ul { margin:6px 0; }
 li { margin:3px 0; }
 .small { color:#666; font-size:8.5pt; }
+.cfo-page { page-break-before: always; page-break-after: always; }
+.cfo-page h1 { font-size:17pt; }
+.cfo-page h2 { font-size:12pt; margin-top:12px; }
+.cfo-page p, .cfo-page li { font-size:9.5pt; line-height:1.4; }
+.cfo-page td, .cfo-page th { font-size:9pt; }
 """
 
 
@@ -127,8 +132,10 @@ Reprice night and fix store-night economics rather than shutting down.</p>
 Executed on cleaned parquet via DuckDB (<code>src/analysis.py</code>).</p>
 <table><tr><th>#</th><th>Question</th><th>Answer</th><th>Methodology</th></tr>{rows}</table>
 
+<div class="cfo-page">
 <h2>CFO memo</h2>
 {md_to_html(memo)}
+</div>
 
 <h2>Experiment readout</h2>
 <table>
