@@ -172,3 +172,67 @@ def test_all_models_fail_raises_last_error():
     p, _ = _patch_client(models, gen)
     with p, pytest.raises(Exception, match="404"):
         ask_data._gemini("hi")
+
+
+# ---------------- reporting-period awareness ---------------------------------
+
+GOOD_SQL = ("SELECT city, ROUND(AVG(margin),2) AS m FROM order_margins "
+            "WHERE is_since_launch AND is_night GROUP BY city ORDER BY m ASC")
+UNFILTERED_SQL = ("SELECT city, ROUND(AVG(margin),2) AS m FROM order_margins "
+                  "WHERE is_night GROUP BY city ORDER BY m ASC")
+
+
+def test_generate_sql_injects_since_launch_instruction(monkeypatch):
+    prompts = []
+
+    def fake_llm(prompt):
+        prompts.append(prompt)
+        return GOOD_SQL
+
+    monkeypatch.setattr(ask_data, "_llm", fake_llm)
+    sql = ask_data.generate_sql("worst night city?", period="since_launch")
+    assert "since_launch" in prompts[0]
+    assert "MUST" in prompts[0]
+    assert "since_launch" in sql.lower()
+
+
+def test_generate_sql_all_period_no_restriction_instruction(monkeypatch):
+    prompts = []
+
+    def fake_llm(prompt):
+        prompts.append(prompt)
+        return UNFILTERED_SQL
+
+    monkeypatch.setattr(ask_data, "_llm", fake_llm)
+    sql = ask_data.generate_sql("worst night city ever?", period="all")
+    assert "Do NOT restrict" in prompts[0]
+    assert sql == UNFILTERED_SQL  # no period filter forced
+
+
+def test_validate_period_rejects_unfiltered_sql():
+    with pytest.raises(ValueError, match="reporting period"):
+        ask_data._validate_period(UNFILTERED_SQL, "since_launch")
+    ask_data._validate_period(GOOD_SQL, "since_launch")  # passes
+    ask_data._validate_period(UNFILTERED_SQL, "all")      # unrestricted ok
+
+
+def test_answer_end_to_end_since_launch(monkeypatch):
+    """Since launch + night-margin question must match report Q7 = Hyderabad."""
+    monkeypatch.setattr(ask_data, "_llm",
+                        lambda prompt: GOOD_SQL if "SQL:" in prompt
+                        else "Hyderabad has the worst night margin.")
+    out = ask_data.answer("Which city has the lowest night contribution margin?",
+                          period="since_launch")
+    assert out["period"] == "since_launch"
+    assert "since_launch" in out["sql"].lower()
+    assert out["result"].iloc[0]["city"] == "Hyderabad"
+    assert abs(out["result"].iloc[0]["m"] - (-54.67)) < 1.0
+
+
+def test_answer_period_returned_for_all(monkeypatch):
+    monkeypatch.setattr(ask_data, "_llm",
+                        lambda prompt: UNFILTERED_SQL if "SQL:" in prompt
+                        else "done")
+    out = ask_data.answer("night margin by city?", period="all")
+    assert out["period"] == "all"
+    assert "since_launch" not in out["sql"].lower()

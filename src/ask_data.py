@@ -104,6 +104,22 @@ def _validate_sql(sql: str) -> str:
     return s
 
 
+def _validate_period(sql: str, period: str) -> None:
+    """Ensure generated SQL honours the selected reporting period.
+
+    period='since_launch'  -> query must filter to since-launch rows
+                              (period='since_launch' on orders_clean or
+                              is_since_launch on order_margins).
+    period='all'           -> no restriction required; the prompt instructs
+                              the model not to add one.
+    """
+    if period == "since_launch" and "since_launch" not in sql.lower():
+        raise ValueError(
+            "Generated SQL does not filter to the selected reporting period "
+            "'since_launch' (expected period='since_launch' or "
+            "is_since_launch). Rephrase or pick 'All weeks'.")
+
+
 def _llm(prompt: str) -> str:
     provider = os.environ.get("ASK_PROVIDER", "gemini").lower()
     if provider == "gemini":
@@ -235,10 +251,20 @@ def last_model() -> str | None:
     return _LAST_MODEL
 
 
-def generate_sql(question: str) -> str:
+def generate_sql(question: str, period: str = "since_launch") -> str:
+    period_note = (
+        "REPORTING PERIOD SELECTED BY USER: 'since_launch'. Every query MUST "
+        "restrict to since-launch rows: use period='since_launch' on "
+        "orders_clean or is_since_launch=TRUE on order_margins, unless the "
+        "question explicitly asks about pre-launch data.\n"
+        if period == "since_launch" else
+        "REPORTING PERIOD SELECTED BY USER: 'all'. Do NOT restrict by launch "
+        "period — cover all 16 weeks.\n")
     prompt = (f"You are a SQL generator for a food-delivery analytics dataset."
-              f"{SCHEMA_DOC}{_rules}\nQuestion: {question}\nSQL:")
-    return _validate_sql(_llm(prompt))
+              f"{SCHEMA_DOC}{_rules}\n{period_note}Question: {question}\nSQL:")
+    sql = _validate_sql(_llm(prompt))
+    _validate_period(sql, period)
+    return sql
 
 
 def explain(question: str, sql: str, result_md: str) -> str:
@@ -251,9 +277,12 @@ def explain(question: str, sql: str, result_md: str) -> str:
     return _llm(prompt)
 
 
-def answer(question: str) -> dict:
-    """Full pipeline: question -> SQL -> execute -> explanation."""
-    sql = generate_sql(question)
+def answer(question: str, period: str = "since_launch") -> dict:
+    """Full pipeline: question -> SQL -> execute -> explanation.
+
+    period: 'since_launch' (default) or 'all' — must match the dashboard's
+    period filter so answers cover the same window as the charts."""
+    sql = generate_sql(question, period=period)
     con = _get_con()
     try:
         df = con.execute(sql).df()
@@ -263,7 +292,7 @@ def answer(question: str) -> dict:
     result_md = df.to_markdown(index=False) if len(df) else "(no rows)"
     explanation = explain(question, sql, result_md)
     return {"sql": sql, "result": df, "explanation": explanation,
-            "model": last_model()}
+            "model": last_model(), "period": period}
 
 
 if __name__ == "__main__":

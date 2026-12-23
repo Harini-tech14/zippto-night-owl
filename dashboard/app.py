@@ -292,7 +292,9 @@ with tab4:
                     try:
                         sys.path.insert(0, str(ROOT / "src"))
                         import ask_data
-                        out = ask_data.answer(q)
+                        period_key = ("since_launch" if f_period == "Since launch"
+                                      else "all")
+                        out = ask_data.answer(q, period=period_key)
                     except Exception as e:
                         out = None
                         err = str(e)
@@ -302,9 +304,11 @@ with tab4:
                         {"role": "assistant", "content": f"Error: {err}"})
                 else:
                     st.markdown(out["explanation"])
-                    if out.get("model"):
-                        st.caption(f"LLM: `{out['model']}` · SQL executed on "
-                                   "cleaned data via DuckDB")
+                    if out.get("model") or out.get("period"):
+                        st.caption(
+                            f"Period: `{out.get('period', 'since_launch')}` · "
+                            f"LLM: `{out.get('model')}` · SQL executed on "
+                            "cleaned data via DuckDB")
                     st.dataframe(out["result"], width="stretch",
                                  hide_index=True)
                     with st.expander("SQL used"):
