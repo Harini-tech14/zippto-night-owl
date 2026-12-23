@@ -115,79 +115,124 @@ def _llm(prompt: str) -> str:
     raise ValueError(f"Unknown ASK_PROVIDER={provider}")
 
 
-GEMINI_MODELS = [  # static fallback only; live list is fetched via models.list()
-    "gemini-3.8-flash",
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-    "gemini-1.5-flash",
-]
+# Static fallback only — used solely if models.list() itself fails.
+# Retired models (1.5/2.0/2.5-flash) intentionally excluded.
+GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+
+# Preferred order; anything else generateContent-capable is appended after.
+GEMINI_PREFERENCE = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+
+MAX_ATTEMPTS_PER_MODEL = 3          # 1 try + 2 retries
+BACKOFF_BASE_SECONDS = 1.5          # exponential: 1.5s, 3s
+
+_LAST_MODEL = None  # set by provider fns; surfaced in the UI for debugging
+
+_AUTH_MARKERS = ("401", "403", "UNAUTHENTICATED", "PERMISSION_DENIED",
+                 "API_KEY_INVALID", "API key not valid", "invalid api key")
+_NOT_FOUND_MARKERS = ("404", "NOT_FOUND", "not found", "no longer available",
+                      "is not found")
+_RETRYABLE_MARKERS = ("429", "503", "UNAVAILABLE", "RESOURCE_EXHAUSTED",
+                      "high demand", "try again later", "500", "502", "504",
+                      "INTERNAL", "DEADLINE_EXCEEDED", "overloaded")
+
+
+def _classify_gemini_error(msg: str) -> str:
+    """Return 'auth' | 'not_found' | 'retryable' | 'fatal'."""
+    if any(k in msg for k in _AUTH_MARKERS):
+        return "auth"
+    if any(k in msg for k in _NOT_FOUND_MARKERS):
+        return "not_found"
+    if any(k in msg for k in _RETRYABLE_MARKERS):
+        return "retryable"
+    return "fatal"
 
 
 def _gemini_available_models(client) -> list[str]:
-    """Ask the API which models this key can actually call (generateContent).
-    Falls back to the static list if listing fails."""
+    """Models this API key can call via generateContent, preference-ranked.
+
+    Falls back to the static list only if models.list() fails entirely.
+    Embedding-only models are excluded via supported_actions."""
     names = []
     try:
         for m in client.models.list():
             supported = getattr(m, "supported_actions", None) or []
             if "generateContent" in supported:
                 names.append(m.name.replace("models/", ""))
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception:  # noqa: BLE001 - listing failure is not fatal
+        return list(GEMINI_MODELS)
     if not names:
         return list(GEMINI_MODELS)
-    # prefer flash-tier models, then anything else that supports generateContent
-    flash = [n for n in names if "flash" in n.lower()]
-    other = [n for n in names if "flash" not in n.lower()]
-    return flash + other
+    ranked = [m for m in GEMINI_PREFERENCE if m in names]
+    rest = sorted(n for n in names if n not in GEMINI_PREFERENCE)
+    return ranked + rest
 
 
 def _gemini(prompt: str) -> str:
     from google import genai
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     available = _gemini_available_models(client)
-    # env override first, then every model the API says this key supports
-    if os.environ.get("GEMINI_MODEL"):
-        models = [os.environ["GEMINI_MODEL"]] + [
-            m for m in available if m != os.environ["GEMINI_MODEL"]]
+
+    override = os.environ.get("GEMINI_MODEL")
+    if override:
+        if override not in available:
+            raise ValueError(
+                f"GEMINI_MODEL='{override}' is not available for this API key. "
+                f"Available: {', '.join(available)}")
+        models = [override] + [m for m in available if m != override]
     else:
         models = available
+
     last_err = None
     for model in models:
-        try:
-            r = client.models.generate_content(model=model, contents=prompt)
-            return r.text
-        except Exception as e:  # noqa: BLE001 - try next model on retryable errors
-            last_err = e
-            msg = str(e)
-            retryable = any(k in msg for k in (
-                "404", "NOT_FOUND", "no longer available", "not found",
-                "FAILED_PRECONDITION",
-                "503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED",
-                "high demand", "try again later"))
-            if not retryable:
-                raise  # auth/quota/config errors should surface immediately
-            time.sleep(2)  # brief backoff before trying the next model
+        for attempt in range(MAX_ATTEMPTS_PER_MODEL):
+            try:
+                r = client.models.generate_content(model=model, contents=prompt)
+                global _LAST_MODEL
+                _LAST_MODEL = model
+                return r.text
+            except Exception as e:  # noqa: BLE001 - classified below
+                last_err = e
+                kind = _classify_gemini_error(str(e))
+                if kind == "auth":
+                    raise PermissionError(
+                        f"Gemini authentication/permission error: {e}") from e
+                if kind == "fatal":
+                    raise
+                if kind == "not_found":
+                    break  # model unusable -> next model, no retry
+                # retryable: bounded exponential backoff, then next model
+                if attempt < MAX_ATTEMPTS_PER_MODEL - 1:
+                    time.sleep(BACKOFF_BASE_SECONDS * (2 ** attempt))
+        # exhausted attempts or not_found -> try next supported model
     raise last_err
 
 
 def _openai(prompt: str) -> str:
     from openai import OpenAI
     client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
+    model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
     r = client.chat.completions.create(
-        model=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
-        messages=[{"role": "user", "content": prompt}])
+        model=model, messages=[{"role": "user", "content": prompt}])
+    global _LAST_MODEL
+    _LAST_MODEL = model
     return r.choices[0].message.content
 
 
 def _anthropic(prompt: str) -> str:
     import anthropic
     client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
+    model = os.environ.get("ANTHROPIC_MODEL", "claude-3-5-haiku-latest")
     r = client.messages.create(
-        model=os.environ.get("ANTHROPIC_MODEL", "claude-3-5-haiku-latest"),
-        max_tokens=1024,
+        model=model, max_tokens=1024,
         messages=[{"role": "user", "content": prompt}])
+    global _LAST_MODEL
+    _LAST_MODEL = model
     return r.content[0].text
+
+
+def last_model() -> str | None:
+    """Model used for the most recent LLM call (for UI debugging)."""
+    return _LAST_MODEL
 
 
 def generate_sql(question: str) -> str:
@@ -217,7 +262,8 @@ def answer(question: str) -> dict:
     df = df.head(50)
     result_md = df.to_markdown(index=False) if len(df) else "(no rows)"
     explanation = explain(question, sql, result_md)
-    return {"sql": sql, "result": df, "explanation": explanation}
+    return {"sql": sql, "result": df, "explanation": explanation,
+            "model": last_model()}
 
 
 if __name__ == "__main__":

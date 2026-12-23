@@ -302,6 +302,9 @@ with tab4:
                         {"role": "assistant", "content": f"Error: {err}"})
                 else:
                     st.markdown(out["explanation"])
+                    if out.get("model"):
+                        st.caption(f"LLM: `{out['model']}` · SQL executed on "
+                                   "cleaned data via DuckDB")
                     st.dataframe(out["result"], width="stretch",
                                  hide_index=True)
                     with st.expander("SQL used"):
