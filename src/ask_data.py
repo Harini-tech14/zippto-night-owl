@@ -114,19 +114,39 @@ def _llm(prompt: str) -> str:
     raise ValueError(f"Unknown ASK_PROVIDER={provider}")
 
 
+GEMINI_MODELS = [
+    "gemini-3.8-flash",   # current recommended (per API error message)
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",   # retired - kept last as legacy fallback
+    "gemini-1.5-flash",
+]
+
+
 def _gemini(prompt: str) -> str:
     from google import genai
+    from google.genai import errors as genai_errors
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    r = client.models.generate_content(
-        model="gemini-2.0-flash", contents=prompt)
-    return r.text
+    models = ([os.environ["GEMINI_MODEL"]] if os.environ.get("GEMINI_MODEL")
+              else []) + GEMINI_MODELS
+    last_err = None
+    for model in models:
+        try:
+            r = client.models.generate_content(model=model, contents=prompt)
+            return r.text
+        except Exception as e:  # noqa: BLE001 - try next model on any API error
+            last_err = e
+            msg = str(e)
+            if not any(k in msg for k in ("404", "NOT_FOUND", "no longer available",
+                                          "not found", "FAILED_PRECONDITION")):
+                raise  # auth/quota/etc errors should surface immediately
+    raise last_err
 
 
 def _openai(prompt: str) -> str:
     from openai import OpenAI
     client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
     r = client.chat.completions.create(
-        model="gpt-4o-mini",
+        model=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
         messages=[{"role": "user", "content": prompt}])
     return r.choices[0].message.content
 
@@ -135,7 +155,8 @@ def _anthropic(prompt: str) -> str:
     import anthropic
     client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
     r = client.messages.create(
-        model="claude-3-5-haiku-latest", max_tokens=1024,
+        model=os.environ.get("ANTHROPIC_MODEL", "claude-3-5-haiku-latest"),
+        max_tokens=1024,
         messages=[{"role": "user", "content": prompt}])
     return r.content[0].text
 
