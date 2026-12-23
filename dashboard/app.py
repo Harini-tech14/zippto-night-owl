@@ -116,7 +116,7 @@ with col1:
                  color_discrete_map={True: "#7b2cbf", False: "#457b9d"},
                  labels={"hour_ist": "Hour (IST)", "orders": "Orders"})
     fig.update_layout(barmode="stack", height=340, showlegend=False)
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
 with col2:
     st.subheader("Night vs day — key metrics")
@@ -133,7 +133,7 @@ with col2:
                  color_discrete_map={"Night": "#7b2cbf", "Day": "#457b9d"},
                  text=comp[metric].round(1).astype(str))
     fig.update_layout(height=340, showlegend=False)
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
 col3, col4 = st.columns(2)
 with col3:
@@ -145,7 +145,7 @@ with col3:
                  color_discrete_map={"Night": "#7b2cbf", "Day": "#457b9d"},
                  labels={"value": "Margin / order (₹)", "city": ""})
     fig.update_layout(height=340)
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
 with col4:
     st.subheader("Weekly orders: night vs day")
@@ -153,7 +153,7 @@ with col4:
     fig = px.line(wk, x="week", y="orders", color="segment",
                   color_discrete_map={"Night": "#7b2cbf", "Day": "#457b9d"})
     fig.update_layout(height=340)
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
 col5, col6 = st.columns(2)
 with col5:
@@ -167,7 +167,7 @@ with col5:
                  text=ref["refund_rate_pct"].round(2).astype(str))
     fig.update_layout(height=340, showlegend=False,
                       yaxis_title="Refunded GMV / GMV (%)")
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
 with col6:
     st.subheader("Experiment: night orders per assigned user")
@@ -182,7 +182,7 @@ with col6:
     fig.update_layout(height=340, showlegend=False,
                       yaxis_title="Night orders / assigned user",
                       xaxis_title="")
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
 st.subheader("Night demand — history + 4-week forecast")
 fc_path = ROOT / "reports" / "forecast_4week.csv"
@@ -206,7 +206,7 @@ if fc_path.exists():
         fill="toself", fillcolor="rgba(123,44,191,0.15)",
         line=dict(color="rgba(0,0,0,0)"), name="95% PI", showlegend=True)
     fig.update_layout(height=320, xaxis_title="", yaxis_title="Night orders / day")
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     fs = json.loads((ROOT / "reports" / "forecast_summary.json").read_text())
     st.caption(f"Holt-Winters (weekly seasonality). 4-week forecast: "
                f"**{fs['forecast_4w_total']:,.0f}** night orders "
@@ -235,7 +235,7 @@ with tab1:
     st.dataframe(city.style.format({
         "gmv": "{:,.0f}", "aov": "{:,.0f}", "margin_per_order": "{:,.2f}",
         "night_share": "{:.1%}", "on_time_pct": "{:.1f}%"}),
-        use_container_width=True, hide_index=True)
+        width="stretch", hide_index=True)
 
 with tab2:
     st.subheader("Margin by hour band")
@@ -245,7 +245,7 @@ with tab2:
         .sort_values("hour_band"))
     st.dataframe(hb.style.format({
         "margin_per_order": "{:,.2f}", "night_share": "{:.1%}"}),
-        use_container_width=True, hide_index=True)
+        width="stretch", hide_index=True)
 
 with tab3:
     st.subheader("Order-level extract (filtered)")
@@ -253,7 +253,7 @@ with tab3:
             "hour_ist", "is_night", "segment", "gmv", "discount",
             "delivery_fee", "margin", "delivered_minutes", "promised_minutes"]
     st.dataframe(f[cols].sort_values("created_at_ist", ascending=False)
-                 .head(500), use_container_width=True, hide_index=True)
+                 .head(500), width="stretch", hide_index=True)
     st.download_button("Download filtered orders (CSV)",
                        f[cols].to_csv(index=False),
                        "night_owl_orders.csv", "text/csv")
@@ -302,7 +302,7 @@ with tab4:
                         {"role": "assistant", "content": f"Error: {err}"})
                 else:
                     st.markdown(out["explanation"])
-                    st.dataframe(out["result"], use_container_width=True,
+                    st.dataframe(out["result"], width="stretch",
                                  hide_index=True)
                     with st.expander("SQL used"):
                         st.code(out["sql"], language="sql")
