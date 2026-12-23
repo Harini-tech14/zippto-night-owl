@@ -23,6 +23,7 @@ Views exposed to the model (all cleaned, verified data):
 
 import os
 import re
+import time
 from pathlib import Path
 
 import duckdb
@@ -133,12 +134,17 @@ def _gemini(prompt: str) -> str:
         try:
             r = client.models.generate_content(model=model, contents=prompt)
             return r.text
-        except Exception as e:  # noqa: BLE001 - try next model on any API error
+        except Exception as e:  # noqa: BLE001 - try next model on retryable errors
             last_err = e
             msg = str(e)
-            if not any(k in msg for k in ("404", "NOT_FOUND", "no longer available",
-                                          "not found", "FAILED_PRECONDITION")):
-                raise  # auth/quota/etc errors should surface immediately
+            retryable = any(k in msg for k in (
+                "404", "NOT_FOUND", "no longer available", "not found",
+                "FAILED_PRECONDITION",
+                "503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED",
+                "high demand", "try again later"))
+            if not retryable:
+                raise  # auth/quota/config errors should surface immediately
+            time.sleep(2)  # brief backoff before trying the next model
     raise last_err
 
 
