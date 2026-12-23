@@ -115,20 +115,43 @@ def _llm(prompt: str) -> str:
     raise ValueError(f"Unknown ASK_PROVIDER={provider}")
 
 
-GEMINI_MODELS = [
-    "gemini-3.8-flash",   # current recommended (per API error message)
+GEMINI_MODELS = [  # static fallback only; live list is fetched via models.list()
+    "gemini-3.8-flash",
     "gemini-2.5-flash",
-    "gemini-2.0-flash",   # retired - kept last as legacy fallback
+    "gemini-2.0-flash",
     "gemini-1.5-flash",
 ]
 
 
+def _gemini_available_models(client) -> list[str]:
+    """Ask the API which models this key can actually call (generateContent).
+    Falls back to the static list if listing fails."""
+    names = []
+    try:
+        for m in client.models.list():
+            supported = getattr(m, "supported_actions", None) or []
+            if "generateContent" in supported:
+                names.append(m.name.replace("models/", ""))
+    except Exception:  # noqa: BLE001
+        pass
+    if not names:
+        return list(GEMINI_MODELS)
+    # prefer flash-tier models, then anything else that supports generateContent
+    flash = [n for n in names if "flash" in n.lower()]
+    other = [n for n in names if "flash" not in n.lower()]
+    return flash + other
+
+
 def _gemini(prompt: str) -> str:
     from google import genai
-    from google.genai import errors as genai_errors
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    models = ([os.environ["GEMINI_MODEL"]] if os.environ.get("GEMINI_MODEL")
-              else []) + GEMINI_MODELS
+    available = _gemini_available_models(client)
+    # env override first, then every model the API says this key supports
+    if os.environ.get("GEMINI_MODEL"):
+        models = [os.environ["GEMINI_MODEL"]] + [
+            m for m in available if m != os.environ["GEMINI_MODEL"]]
+    else:
+        models = available
     last_err = None
     for model in models:
         try:
