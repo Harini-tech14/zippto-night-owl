@@ -43,7 +43,7 @@ QUESTIONS = [
 ]
 
 
-def _fake_llm(prompt: str) -> str:
+def _fake_llm(prompt: str, prefer_fast: bool = False) -> str:
     if "SQL generator" in prompt:
         return ("SELECT COUNT(*) AS n FROM orders_clean "
                 "WHERE status='DELIVERED' AND period='since_launch'")

@@ -152,7 +152,7 @@ class FakeLLM:
         self.fail_first_with = fail_first_with  # SQL returned once, then ok
         self._failed = False
 
-    def __call__(self, prompt: str) -> str:
+    def __call__(self, prompt: str, prefer_fast: bool = False) -> str:
         self.prompts.append(prompt)
         if "SQL generator" in prompt:
             m = re.search(r"Question:\s*(.+?)\nSQL:", prompt, re.S)
@@ -511,7 +511,7 @@ def test_bad_column_rejected_then_corrected():
 
 def test_retry_limit_exhausts():
     """Always-bad SQL must raise after MAX_SQL_ATTEMPTS, not loop forever."""
-    def always_bad(prompt):
+    def always_bad(prompt, prefer_fast=False):
         if "SQL generator" in prompt:
             return "SELECT bogus_col FROM orders_clean"
         return "explain"

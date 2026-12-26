@@ -69,7 +69,7 @@ def test_discovery_prefers_38_flash_and_skips_embedding_only():
 def test_discovery_fallback_order_when_38_unavailable():
     models = [_model("gemini-3.5-flash-lite"), _model("gemini-2.5-pro")]
 
-    def gen(model, contents):
+    def gen(model, contents, config=None):
         if "3.5-flash-lite" in model:
             raise _err("404 NOT_FOUND model retired")
         return _resp("fallback-ok")
@@ -88,7 +88,7 @@ def test_rate_limit_retries_with_backoff_then_next_model():
     models = [_model("gemini-3.8-flash"), _model("gemini-3.5-flash-lite")]
     state = {"n": 0}
 
-    def gen(model, contents):
+    def gen(model, contents, config=None):
         if "3.8-flash" in model:
             state["n"] += 1
             if state["n"] <= 3:  # exhaust MAX_ATTEMPTS_PER_MODEL
@@ -110,7 +110,7 @@ def test_rate_limit_recovers_on_same_model():
     models = [_model("gemini-3.8-flash")]
     state = {"n": 0}
 
-    def gen(model, contents):
+    def gen(model, contents, config=None):
         state["n"] += 1
         if state["n"] == 1:
             raise _err("429 RESOURCE_EXHAUSTED quota")
@@ -167,6 +167,79 @@ def test_available_models_cached_per_api_key():
     assert gen.call_count == 3
 
 
+def test_http_timeout_is_passed_to_generate_content():
+    """Every Gemini call must carry a real millisecond timeout — the 232s
+    hang happened because HttpOptions.timeout defaulted to None."""
+    models = [_model("gemini-3.8-flash")]
+    gen = MagicMock(return_value=_resp("ok"))
+    p, client = _patch_client(models, gen)
+    with p:
+        ask_data._gemini("hi")
+    cfg = client.models.generate_content.call_args.kwargs["config"]
+    timeout_ms = cfg.http_options.timeout
+    assert timeout_ms is not None and timeout_ms > 0
+    assert timeout_ms <= int(ask_data.ASK_LLM_CALL_TIMEOUT_S * 1000)
+
+
+def test_prefer_fast_tries_lite_model_first():
+    models = [_model("gemini-3.8-flash"), _model("gemini-3.5-flash-lite")]
+    gen = MagicMock(return_value=_resp("ok"))
+    p, client = _patch_client(models, gen)
+    with p:
+        ask_data._gemini("explain this", prefer_fast=True)
+    first = client.models.generate_content.call_args_list[0]
+    assert "lite" in first.kwargs["model"]
+
+
+def test_prefer_fast_false_keeps_quality_order():
+    models = [_model("gemini-3.5-flash-lite"), _model("gemini-3.8-flash")]
+    # available list ranks 3.8 first via GEMINI_PREFERENCE regardless
+    gen = MagicMock(return_value=_resp("ok"))
+    p, client = _patch_client(models, gen)
+    with p:
+        ask_data._gemini("generate sql")
+    first = client.models.generate_content.call_args_list[0]
+    assert "3.8" in first.kwargs["model"]
+
+
+def test_request_deadline_enforced():
+    """An expired request deadline must abort before any provider call."""
+    ask_data._REQUEST_DEADLINE = 0.0  # epoch — already past
+    try:
+        with pytest.raises(ask_data.AskTimeoutError):
+            ask_data._llm("hello")
+    finally:
+        ask_data._REQUEST_DEADLINE = None
+
+
+def test_standalone_llm_works_after_answer(monkeypatch):
+    """Deadline must not leak: direct _gemini calls after answer() run."""
+    monkeypatch.setattr(ask_data, "_llm",
+                        lambda prompt, prefer_fast=False:
+                        "SELECT COUNT(*) AS n FROM orders_clean "
+                        "WHERE status='DELIVERED' AND period='since_launch'"
+                        if "SQL generator" in prompt else "done")
+    ask_data.answer("how many orders?", period="since_launch")
+    assert ask_data._REQUEST_DEADLINE is None
+
+
+def test_timeout_error_skips_model_without_retry():
+    models = [_model("gemini-3.8-flash"), _model("gemini-3.5-flash-lite")]
+
+    def gen(model, contents, config=None):
+        if "3.8" in model:
+            raise _err("ReadTimeout: request timed out")
+        return _resp("lite-ok")
+
+    p, client = _patch_client(models, gen)
+    with p:
+        out = ask_data._gemini("hi")
+    assert out == "lite-ok"
+    calls = [c.kwargs["model"] for c in
+             client.models.generate_content.call_args_list]
+    assert calls.count("gemini-3.8-flash") == 1  # no retry on timeout
+
+
 def test_static_fallback_when_listing_fails():
     client = MagicMock()
     client.models.list.side_effect = Exception("list failed")
@@ -181,7 +254,7 @@ def test_static_fallback_when_listing_fails():
 def test_all_models_fail_raises_last_error():
     models = [_model("gemini-3.8-flash"), _model("gemini-3.5-flash-lite")]
 
-    def gen(model, contents):
+    def gen(model, contents, config=None):
         raise _err("404 NOT_FOUND model retired")
 
     p, _ = _patch_client(models, gen)
@@ -200,7 +273,7 @@ UNFILTERED_SQL = ("SELECT city, ROUND(AVG(margin),2) AS m FROM order_margins "
 def test_generate_sql_injects_since_launch_instruction(monkeypatch):
     prompts = []
 
-    def fake_llm(prompt):
+    def fake_llm(prompt, prefer_fast=False):
         prompts.append(prompt)
         return GOOD_SQL
 
@@ -214,7 +287,7 @@ def test_generate_sql_injects_since_launch_instruction(monkeypatch):
 def test_generate_sql_all_period_no_restriction_instruction(monkeypatch):
     prompts = []
 
-    def fake_llm(prompt):
+    def fake_llm(prompt, prefer_fast=False):
         prompts.append(prompt)
         return UNFILTERED_SQL
 
@@ -234,7 +307,7 @@ def test_validate_period_rejects_unfiltered_sql():
 def test_answer_end_to_end_since_launch(monkeypatch):
     """Since launch + night-margin question must match report Q7 = Hyderabad."""
     monkeypatch.setattr(ask_data, "_llm",
-                        lambda prompt: GOOD_SQL if "SQL:" in prompt
+                        lambda prompt, prefer_fast=False: GOOD_SQL if "SQL:" in prompt
                         else "Hyderabad has the worst night margin.")
     out = ask_data.answer("Which city has the lowest night contribution margin?",
                           period="since_launch")
@@ -246,7 +319,7 @@ def test_answer_end_to_end_since_launch(monkeypatch):
 
 def test_answer_period_returned_for_all(monkeypatch):
     monkeypatch.setattr(ask_data, "_llm",
-                        lambda prompt: UNFILTERED_SQL if "SQL:" in prompt
+                        lambda prompt, prefer_fast=False: UNFILTERED_SQL if "SQL:" in prompt
                         else "done")
     out = ask_data.answer("night margin by city?", period="all")
     assert out["period"] == "all"

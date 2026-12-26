@@ -300,8 +300,13 @@ with tab4:
                     except Exception as e:
                         out = None
                         err = str(e)
+                        timeout = "exceeded the" in err and "budget" in err
                 if out is None:
-                    st.error(f"Could not answer: {err}")
+                    if timeout:
+                        st.warning(f"{err} The AI provider was too slow — "
+                                   "please try again.")
+                    else:
+                        st.error(f"Could not answer: {err}")
                     st.session_state.chat.append(
                         {"role": "assistant", "content": f"Error: {err}"})
                 else:

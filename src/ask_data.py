@@ -44,6 +44,15 @@ ALLOWED_TABLES = {"orders_clean", "order_margins",
 MAX_SQL_ATTEMPTS = 3          # generate -> validate -> execute retries
 MAX_HISTORY_TURNS = 6         # conversational context carried into prompts
 
+# End-to-end deadline for one answer() request (seconds). Covers routing,
+# SQL generation, retries, DuckDB and the explanation call — a request can
+# never hang for minutes on a slow provider.
+ASK_TOTAL_BUDGET_S = float(os.environ.get("ASK_TOTAL_BUDGET_S", "120"))
+# Per-LLM-call cap used when no request deadline is active (direct calls).
+ASK_LLM_CALL_TIMEOUT_S = float(os.environ.get("ASK_LLM_CALL_TIMEOUT_S", "90"))
+
+_REQUEST_DEADLINE: float | None = None  # perf_counter timestamp or None
+
 # --------------------------------------------------------------------------
 # Data dictionary — business terminology mapped to real columns/definitions.
 # Kept in sync with src/unit_economics.py, src/analysis.py, src/scenarios.py.
@@ -570,13 +579,17 @@ Rules:
 
 def _analytics_answer(question: str, period: str, history: list | None,
                       con) -> dict:
+    t0 = time.perf_counter()
     sql_text, summary, detail_md, be = _analytics_bundle(con, period)
+    _TIMINGS["analytics_bundle_ms"] = round((time.perf_counter() - t0) * 1000, 1)
     prompt = (
         f"{_ANALYTICS_EXPLAIN}\n"
         f"{_history_block(history)}"
         f"Question: {question}\n\nVerified results:\n{detail_md}\n\n"
         "Answer:")
-    explanation = _llm(prompt)
+    t0 = time.perf_counter()
+    explanation = _llm(prompt, prefer_fast=True)
+    _TIMINGS["explain_ms"] = round((time.perf_counter() - t0) * 1000, 1)
     return {"sql": sql_text, "result": summary, "explanation": explanation,
             "model": last_model(), "period": period, "kind": "analytics",
             "breakeven": be}
@@ -585,12 +598,41 @@ def _analytics_answer(question: str, period: str, history: list | None,
 # --------------------------------------------------------------------------
 # LLM providers (unchanged interface — see git history for details)
 # --------------------------------------------------------------------------
-def _llm(prompt: str) -> str:
+class AskTimeoutError(RuntimeError):
+    """Raised when the end-to-end request budget is exhausted."""
+
+
+def _remaining_s() -> float | None:
+    """Seconds left in the request deadline, or None if unset."""
+    if _REQUEST_DEADLINE is None:
+        return None
+    return _REQUEST_DEADLINE - time.perf_counter()
+
+
+def _llm_timeout_s() -> float:
+    """Timeout for a single provider call: request-remaining or the
+    per-call default, whichever is smaller (never < 1s)."""
+    rem = _remaining_s()
+    if rem is None:
+        return ASK_LLM_CALL_TIMEOUT_S
+    return max(1.0, min(rem, ASK_LLM_CALL_TIMEOUT_S))
+
+
+def _check_deadline() -> None:
+    rem = _remaining_s()
+    if rem is not None and rem <= 0:
+        raise AskTimeoutError(
+            f"Request exceeded the {ASK_TOTAL_BUDGET_S:.0f}s budget — "
+            "the AI provider took too long. Please retry.")
+
+
+def _llm(prompt: str, prefer_fast: bool = False) -> str:
+    _check_deadline()
     t0 = time.perf_counter()
     try:
         provider = os.environ.get("ASK_PROVIDER", "gemini").lower()
         if provider == "gemini":
-            return _gemini(prompt)
+            return _gemini(prompt, prefer_fast=prefer_fast)
         if provider == "openai":
             return _openai(prompt)
         if provider == "anthropic":
@@ -629,6 +671,10 @@ _NOT_FOUND_MARKERS = ("404", "NOT_FOUND", "not found", "no longer available",
 _RETRYABLE_MARKERS = ("429", "503", "UNAVAILABLE", "RESOURCE_EXHAUSTED",
                       "high demand", "try again later", "500", "502", "504",
                       "INTERNAL", "DEADLINE_EXCEEDED", "overloaded")
+# A timed-out model is skipped (not retried) — the same model is likely
+# still slow; the next supported model gets the remaining budget.
+_TIMEOUT_MARKERS = ("timeout", "timed out", "ReadTimeout", "APITimeout",
+                    "DeadlineExceeded")
 
 
 def _classify_gemini_error(msg: str) -> str:
@@ -636,6 +682,8 @@ def _classify_gemini_error(msg: str) -> str:
         return "auth"
     if any(k in msg for k in _NOT_FOUND_MARKERS):
         return "not_found"
+    if any(k in msg for k in _TIMEOUT_MARKERS):
+        return "timeout"
     if any(k in msg for k in _RETRYABLE_MARKERS):
         return "retryable"
     return "fatal"
@@ -669,8 +717,9 @@ def _gemini_available_models(client) -> list[str]:
     return result
 
 
-def _gemini(prompt: str) -> str:
+def _gemini(prompt: str, prefer_fast: bool = False) -> str:
     from google import genai
+    from google.genai import types as gtypes
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     available = _gemini_available_models(client)
 
@@ -682,21 +731,36 @@ def _gemini(prompt: str) -> str:
                 f"Available: {', '.join(available)}")
         models = [override] + [m for m in available if m != override]
     else:
-        models = available
+        models = list(available)
+    if prefer_fast:
+        # explanations don't need the heaviest model — try lite/fast
+        # variants first, quality order preserved as fallback
+        fast = [m for m in models if "lite" in m]
+        models = fast + [m for m in models if m not in fast]
 
     last_err = None
     deadline = time.perf_counter() + GEMINI_TOTAL_BUDGET_S
     for model in models:
+        _check_deadline()
         if time.perf_counter() > deadline:
             raise RuntimeError(
                 f"Gemini fallback budget ({GEMINI_TOTAL_BUDGET_S:.0f}s) "
                 f"exhausted. Last error: {last_err}")
         for attempt in range(MAX_ATTEMPTS_PER_MODEL):
+            _check_deadline()
+            # real HTTP timeout in milliseconds — remaining request budget
+            # capped by the per-call default; never None/unbounded
+            timeout_ms = int(_llm_timeout_s() * 1000)
+            config = gtypes.GenerateContentConfig(
+                http_options=gtypes.HttpOptions(timeout=timeout_ms))
             try:
-                r = client.models.generate_content(model=model, contents=prompt)
+                r = client.models.generate_content(
+                    model=model, contents=prompt, config=config)
                 global _LAST_MODEL
                 _LAST_MODEL = model
                 return r.text
+            except AskTimeoutError:
+                raise
             except Exception as e:  # noqa: BLE001
                 last_err = e
                 kind = _classify_gemini_error(str(e))
@@ -705,10 +769,17 @@ def _gemini(prompt: str) -> str:
                         f"Gemini authentication/permission error: {e}") from e
                 if kind == "fatal":
                     raise
-                if kind == "not_found":
-                    break
+                if kind in ("not_found", "timeout"):
+                    break  # model unusable/too slow -> next model, no retry
                 if attempt < MAX_ATTEMPTS_PER_MODEL - 1:
-                    time.sleep(BACKOFF_BASE_SECONDS * (2 ** attempt))
+                    # don't sleep past the request deadline
+                    nap = BACKOFF_BASE_SECONDS * (2 ** attempt)
+                    rem = _remaining_s()
+                    if rem is not None and nap >= rem:
+                        raise AskTimeoutError(
+                            f"Request exceeded the {ASK_TOTAL_BUDGET_S:.0f}s "
+                            "budget during retry backoff.")
+                    time.sleep(nap)
     raise last_err
 
 
@@ -717,7 +788,8 @@ def _openai(prompt: str) -> str:
     client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
     model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
     r = client.chat.completions.create(
-        model=model, messages=[{"role": "user", "content": prompt}])
+        model=model, timeout=_llm_timeout_s(),
+        messages=[{"role": "user", "content": prompt}])
     global _LAST_MODEL
     _LAST_MODEL = model
     return r.choices[0].message.content
@@ -728,7 +800,7 @@ def _anthropic(prompt: str) -> str:
     client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
     model = os.environ.get("ANTHROPIC_MODEL", "claude-3-5-haiku-latest")
     r = client.messages.create(
-        model=model, max_tokens=1024,
+        model=model, max_tokens=1024, timeout=_llm_timeout_s(),
         messages=[{"role": "user", "content": prompt}])
     global _LAST_MODEL
     _LAST_MODEL = model
@@ -752,7 +824,7 @@ def explain(question: str, sql: str, result_md: str,
         f"{_history_block(history)}"
         f"Question: {question}\nSQL used:\n{sql}\n\nResult:\n{result_md}\n\n"
         "Answer:")
-    return _llm(prompt)
+    return _llm(prompt, prefer_fast=True)
 
 
 _ANSWER_CACHE: dict[tuple, dict] = {}
@@ -785,7 +857,7 @@ def answer(question: str, period: str = "since_launch",
     Identical repeat questions are served from cache (same period +
     conversation context) — the underlying parquet is static.
     """
-    global _TIMINGS
+    global _TIMINGS, _REQUEST_DEADLINE
     t_start = time.perf_counter()
     _TIMINGS = {}
     llm0_calls, llm0_sec = _LLM_STATS["calls"], _LLM_STATS["seconds"]
@@ -800,7 +872,11 @@ def answer(question: str, period: str = "since_launch",
                  "cache_hit": True})
             return hit[1]
 
+    _REQUEST_DEADLINE = t_start + ASK_TOTAL_BUDGET_S
+
     def _finish(out: dict) -> dict:
+        global _REQUEST_DEADLINE
+        _REQUEST_DEADLINE = None
         _TIMINGS["total_ms"] = round((time.perf_counter() - t_start) * 1000, 1)
         _TIMINGS["llm_calls"] = _LLM_STATS["calls"] - llm0_calls
         _TIMINGS["llm_ms"] = round((_LLM_STATS["seconds"] - llm0_sec) * 1000, 1)
@@ -840,10 +916,7 @@ def answer(question: str, period: str = "since_launch",
         _, cols = _schema(con)
         _TIMINGS["schema_ms"] = round((time.perf_counter() - t) * 1000, 2)
         if kind == "analytics":
-            t = time.perf_counter()
             out = _analytics_answer(question, period, history, con)
-            _TIMINGS["analytics_ms"] = round(
-                (time.perf_counter() - t) * 1000, 1)
             return _finish(out)
 
         feedback = None
@@ -878,6 +951,7 @@ def answer(question: str, period: str = "since_launch",
                         "model": last_model(), "period": period,
                         "kind": "sql"})
     finally:
+        _REQUEST_DEADLINE = None
         con.close()
 
 
