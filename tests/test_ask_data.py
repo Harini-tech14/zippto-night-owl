@@ -33,9 +33,11 @@ def env(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.delenv("GEMINI_MODEL", raising=False)
     monkeypatch.setattr(ask_data.time, "sleep", lambda *_: None)
+    ask_data._GEMINI_MODELS_CACHE.clear()
     ask_data._LAST_MODEL = None
     yield
     ask_data._LAST_MODEL = None
+    ask_data._GEMINI_MODELS_CACHE.clear()
 
 
 def _patch_client(models, generate_side_effect):
@@ -150,6 +152,19 @@ def test_gemini_model_override_valid(monkeypatch):
     assert out == "override-ok"
     first_call = client.models.generate_content.call_args_list[0]
     assert first_call.kwargs["model"] == "gemini-3.5-flash-lite"
+
+
+def test_available_models_cached_per_api_key():
+    """models.list() must run once per process/key, not per LLM call."""
+    models = [_model("gemini-3.8-flash")]
+    gen = MagicMock(return_value=_resp("ok"))
+    p, client = _patch_client(models, gen)
+    with p:
+        ask_data._gemini("first")
+        ask_data._gemini("second")
+        ask_data._gemini("third")
+    assert client.models.list.call_count == 1
+    assert gen.call_count == 3
 
 
 def test_static_fallback_when_listing_fails():

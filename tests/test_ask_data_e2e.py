@@ -524,6 +524,29 @@ def test_retry_limit_exhausts():
         ask_data._llm = orig
 
 
+def test_breakeven_incremental_surcharge_metric(fake_llm):
+    """₹35.94 = total flat fee; ₹24.36 = surcharge over current avg fee."""
+    out = ask("What night delivery fee is required to break even?")
+    be = out["breakeven"]
+    assert abs(be["breakeven_flat_fee_inr"] - 35.94) < 0.01
+    assert abs(be["mean_current_delivery_fee"] - 11.58) < 0.01
+    # surcharge = flat fee - current avg fee = -avg margin = 24.36
+    assert abs(be["incremental_fee_over_current_inr"] - 24.36) < 0.01
+    assert abs(be["breakeven_flat_fee_inr"]
+               - be["mean_current_delivery_fee"]
+               - be["incremental_fee_over_current_inr"]) < 0.02
+    metrics = dict(zip(out["result"]["metric"], out["result"]["value"]))
+    assert "Night-fee surcharge over current avg fee (₹)" in metrics
+
+
+def test_analytics_prompt_has_caution_rules():
+    """Explain prompt must forbid elasticity claims and demand pilots."""
+    p = ask_data._ANALYTICS_EXPLAIN
+    assert "Do NOT claim" in p
+    assert "pilots" in p.lower()
+    assert "surcharge" in p.lower() or "INCREMENTAL" in p
+
+
 def test_explain_cannot_invent_when_empty():
     """Empty result must surface as '(no rows)' to the explainer."""
     fake = FakeLLM(sql_overrides={

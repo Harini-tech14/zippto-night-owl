@@ -458,7 +458,10 @@ def _breakeven_fee(con, period: str) -> dict:
             "current_margin_per_order": round(float(r["base_margin"]), 2),
             "current_total_margin": round(float(r["total_margin"]), 0),
             "mean_current_delivery_fee": round(float(r["mean_fee"]), 2),
-            "breakeven_flat_fee_inr": round(breakeven, 2)}
+            "breakeven_flat_fee_inr": round(breakeven, 2),
+            # fee flows into margin 1:1, so the surcharge needed on top of
+            # the CURRENT average fee equals -avg margin exactly
+            "incremental_fee_over_current_inr": round(-float(r["base_margin"]), 2)}
 
 
 _BUNDLE_CACHE: dict[str, tuple] = {}
@@ -516,6 +519,8 @@ def _analytics_bundle(con, period: str) -> tuple[str, pd.DataFrame, str, dict]:
         ("Day refund rate (%)", cell(ref, "refund_rate_pct", "day")),
         ("Experiment night orders/user lift (%)", lift),
         ("Night-fee breakeven flat fee (₹)", be["breakeven_flat_fee_inr"]),
+        ("Night-fee surcharge over current avg fee (₹)",
+         be["incremental_fee_over_current_inr"]),
         ("Worst night city", worst["city"] if worst is not None else None),
         ("Worst city night margin/order (₹)",
          worst["night_margin_per_order"] if worst is not None else None),
@@ -540,7 +545,22 @@ Rules:
   overall city performance for night performance.
 - Cite the actual numbers. Keep it under ~200 words.
 - State assumptions and limitations briefly (e.g. flat-fee scenario ignores
-  demand elasticity; 8 weeks of data; store-night allocation).
+  demand elasticity; 8 weeks of data; store-night allocation is an
+  even-per-order allocation, not store-level operational data).
+- Fee figures: distinguish clearly between the TOTAL flat night fee that
+  reaches breakeven (~₹36, replacing the current average fee of ~₹11.58)
+  and the INCREMENTAL surcharge over the current average fee (~₹24, equal
+  to the current per-order loss since fees flow into margin 1:1). Never
+  present one as the other.
+- Experiment language: describe the OBSERVED result — the free-delivery
+  group showed ~14.9% more night orders per assigned user, with margin per
+  user lower and a decaying weekly lift. Do NOT claim the experiment
+  "proves" elasticity, causality beyond the experiment, or long-term
+  profitability.
+- Recommendations: favour targeted pilots/tests (e.g. a night-fee pilot
+  in one city, demand-gated store-night staffing) over outright closures
+  — store-level operational data is not granular enough to justify
+  shutting specific store-nights.
 - If asked for a forecast, remind that the 4-week forecast lives in
   src/forecast.py (damped Holt-Winters) — the trend table shows direction,
   not a certified prediction.
@@ -595,6 +615,10 @@ GEMINI_PREFERENCE = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
 
 MAX_ATTEMPTS_PER_MODEL = 3
 BACKOFF_BASE_SECONDS = 1.5
+# Wall-clock budget across ALL models/attempts — bounds worst-case latency
+# (e.g. saturated preferred model + long fallback chain) instead of
+# grinding for minutes.
+GEMINI_TOTAL_BUDGET_S = float(os.environ.get("GEMINI_TOTAL_BUDGET_S", "120"))
 
 _LAST_MODEL = None
 
@@ -617,7 +641,15 @@ def _classify_gemini_error(msg: str) -> str:
     return "fatal"
 
 
+# models.list() is an extra API round-trip per LLM call; cache per API key
+# so generate + explain don't each pay for discovery.
+_GEMINI_MODELS_CACHE: dict[str, list[str]] = {}
+
+
 def _gemini_available_models(client) -> list[str]:
+    key = os.environ.get("GEMINI_API_KEY", "")
+    if key in _GEMINI_MODELS_CACHE:
+        return _GEMINI_MODELS_CACHE[key]
     names = []
     try:
         for m in client.models.list():
@@ -625,12 +657,16 @@ def _gemini_available_models(client) -> list[str]:
             if "generateContent" in supported:
                 names.append(m.name.replace("models/", ""))
     except Exception:  # noqa: BLE001
-        return list(GEMINI_MODELS)
-    if not names:
-        return list(GEMINI_MODELS)
-    ranked = [m for m in GEMINI_PREFERENCE if m in names]
-    rest = sorted(n for n in names if n not in GEMINI_PREFERENCE)
-    return ranked + rest
+        result = list(GEMINI_MODELS)
+    else:
+        if not names:
+            result = list(GEMINI_MODELS)
+        else:
+            ranked = [m for m in GEMINI_PREFERENCE if m in names]
+            rest = sorted(n for n in names if n not in GEMINI_PREFERENCE)
+            result = ranked + rest
+    _GEMINI_MODELS_CACHE[key] = result
+    return result
 
 
 def _gemini(prompt: str) -> str:
@@ -649,7 +685,12 @@ def _gemini(prompt: str) -> str:
         models = available
 
     last_err = None
+    deadline = time.perf_counter() + GEMINI_TOTAL_BUDGET_S
     for model in models:
+        if time.perf_counter() > deadline:
+            raise RuntimeError(
+                f"Gemini fallback budget ({GEMINI_TOTAL_BUDGET_S:.0f}s) "
+                f"exhausted. Last error: {last_err}")
         for attempt in range(MAX_ATTEMPTS_PER_MODEL):
             try:
                 r = client.models.generate_content(model=model, contents=prompt)
