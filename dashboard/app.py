@@ -294,7 +294,9 @@ with tab4:
                         import ask_data
                         period_key = ("since_launch" if f_period == "Since launch"
                                       else "all")
-                        out = ask_data.answer(q, period=period_key)
+                        history = st.session_state.get("chat_history", [])
+                        out = ask_data.answer(q, period=period_key,
+                                              history=history)
                     except Exception as e:
                         out = None
                         err = str(e)
@@ -309,10 +311,17 @@ with tab4:
                             f"Period: `{out.get('period', 'since_launch')}` · "
                             f"LLM: `{out.get('model')}` · SQL executed on "
                             "cleaned data via DuckDB")
-                    st.dataframe(out["result"], width="stretch",
-                                 hide_index=True)
-                    with st.expander("SQL used"):
-                        st.code(out["sql"], language="sql")
+                    if out.get("result") is not None and len(out["result"]):
+                        st.dataframe(out["result"], width="stretch",
+                                     hide_index=True)
+                    if out.get("sql"):
+                        with st.expander("SQL used"):
+                            st.code(out["sql"], language="sql")
+                    hist = st.session_state.setdefault("chat_history", [])
+                    hist.append({"role": "user", "content": q})
+                    hist.append({"role": "assistant",
+                                 "content": out["explanation"]})
+                    del hist[:-12]
                     st.session_state.chat.append({
                         "role": "assistant", "content": out["explanation"],
                         "sql": out["sql"]})
