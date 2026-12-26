@@ -94,9 +94,16 @@ streamlit run dashboard/app.py
 ## AI usage & judgment (honest disclosure)
 - **Ask-the-Data feature** (`src/ask_data.py` + dashboard "Ask the Data" tab):
   a real LLM call (Gemini/OpenAI/Anthropic) converts the question to SQL; the
-  SQL is validated (SELECT-only, whitelisted tables) and executed on the
-  cleaned parquet data; a second LLM call explains **only the returned rows**,
-  so no figure can be invented. API key lives in Streamlit Secrets.
+  SQL is validated (SELECT-only, whitelisted tables + schema-checked columns)
+  and executed on the cleaned parquet data; a second LLM call explains
+  **only the returned rows**, so no figure can be invented. API key lives in
+  Streamlit Secrets. Latency: schema introspection is cached, the analytics
+  bundle is cached per period, and identical repeat questions are served
+  from an answer cache (`ASK_DATA_CACHE=0` disables); per-phase timings are
+  shown in the dashboard's Performance expander. Benchmark:
+  `python src/benchmark_askdata.py [--fake]`.
+  For faster responses set `GEMINI_MODEL` in Streamlit Secrets
+  (e.g. `gemini-3.5-flash-lite`); `ASK_PROVIDER` selects the provider.
 - AI also assisted with pipeline scaffolding and dashboard code; **every number
   was recomputed and cross-checked** — the 17 validation checks and the SQL
   answer table exist precisely so results don't depend on trusting generated

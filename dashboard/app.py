@@ -307,10 +307,15 @@ with tab4:
                 else:
                     st.markdown(out["explanation"])
                     if out.get("model") or out.get("period"):
+                        tm = ask_data.last_timings()
+                        speed = (f" · {tm['total_ms']:.0f} ms"
+                                 + (" (cached)" if tm.get("cache_hit") else ""))
                         st.caption(
                             f"Period: `{out.get('period', 'since_launch')}` · "
                             f"LLM: `{out.get('model')}` · SQL executed on "
-                            "cleaned data via DuckDB")
+                            f"cleaned data via DuckDB{speed}")
+                        with st.expander("Performance"):
+                            st.json({k: v for k, v in tm.items()})
                     if out.get("result") is not None and len(out["result"]):
                         st.dataframe(out["result"], width="stretch",
                                      hide_index=True)

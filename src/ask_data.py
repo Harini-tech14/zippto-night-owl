@@ -170,6 +170,7 @@ Rules:
 - Only use the tables listed. Column names EXACTLY as documented —
   never invent tables or columns.
 - For money use ROUND(x,2). Prefer aggregations; LIMIT detail queries to 50 rows.
+- Select only the columns you need — never SELECT *.
 - Night = is_night; day = NOT is_night. Since launch = period='since_launch'
   (orders_clean) or is_since_launch (order_margins).
 - Contribution margin per order = AVG(margin) on order_margins.
@@ -460,9 +461,15 @@ def _breakeven_fee(con, period: str) -> dict:
             "breakeven_flat_fee_inr": round(breakeven, 2)}
 
 
+_BUNDLE_CACHE: dict[str, tuple] = {}
+
+
 def _analytics_bundle(con, period: str) -> tuple[str, pd.DataFrame, str, dict]:
     """Run the composite query set; return (sql_text, summary_df,
-    detail_markdown, breakeven_dict)."""
+    detail_markdown, breakeven_dict). Cached per period — the underlying
+    parquet is static, so recomputation is pure waste."""
+    if period in _BUNDLE_CACHE:
+        return _BUNDLE_CACHE[period]
     detail_parts, summary_rows = [], []
     sql_texts = []
     results = {}
@@ -516,7 +523,9 @@ def _analytics_bundle(con, period: str) -> tuple[str, pd.DataFrame, str, dict]:
     summary = pd.DataFrame(summary_rows,
                            columns=["metric", "value"]).dropna(subset=["value"])
     detail_md = "\n\n".join(detail_parts)
-    return ";\n\n".join(sql_texts), summary, detail_md, be
+    out = (";\n\n".join(sql_texts), summary, detail_md, be)
+    _BUNDLE_CACHE[period] = out
+    return out
 
 
 _ANALYTICS_EXPLAIN = """You are a senior business analyst answering a Zippto
@@ -557,14 +566,28 @@ def _analytics_answer(question: str, period: str, history: list | None,
 # LLM providers (unchanged interface — see git history for details)
 # --------------------------------------------------------------------------
 def _llm(prompt: str) -> str:
-    provider = os.environ.get("ASK_PROVIDER", "gemini").lower()
-    if provider == "gemini":
-        return _gemini(prompt)
-    if provider == "openai":
-        return _openai(prompt)
-    if provider == "anthropic":
-        return _anthropic(prompt)
-    raise ValueError(f"Unknown ASK_PROVIDER={provider}")
+    t0 = time.perf_counter()
+    try:
+        provider = os.environ.get("ASK_PROVIDER", "gemini").lower()
+        if provider == "gemini":
+            return _gemini(prompt)
+        if provider == "openai":
+            return _openai(prompt)
+        if provider == "anthropic":
+            return _anthropic(prompt)
+        raise ValueError(f"Unknown ASK_PROVIDER={provider}")
+    finally:
+        _LLM_STATS["calls"] += 1
+        _LLM_STATS["seconds"] += time.perf_counter() - t0
+
+
+_LLM_STATS = {"calls": 0, "seconds": 0.0}
+_TIMINGS: dict = {}
+
+
+def last_timings() -> dict:
+    """Phase timings (ms) + LLM call stats for the most recent answer()."""
+    return dict(_TIMINGS)
 
 
 GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
@@ -691,6 +714,26 @@ def explain(question: str, sql: str, result_md: str,
     return _llm(prompt)
 
 
+_ANSWER_CACHE: dict[tuple, dict] = {}
+_ANSWER_CACHE_MAX = 500
+
+
+def _cache_key(question: str, period: str, history: list | None) -> tuple:
+    """Identity includes id(_llm): tests swap the LLM, production keeps it —
+    so cached answers can never leak across different models/providers."""
+    hist = tuple((h.get("role"), str(h.get("content", ""))[:120])
+                 for h in (history or [])[-MAX_HISTORY_TURNS:])
+    norm = re.sub(r"\s+", " ", question.strip().lower())
+    return (norm, period, hist, id(_llm))
+
+
+def clear_caches():
+    """Drop answer/bundle caches (e.g. after data refresh)."""
+    _ANSWER_CACHE.clear()
+    _BUNDLE_CACHE.clear()
+    _reset_schema_cache()
+
+
 def answer(question: str, period: str = "since_launch",
            history: list | None = None) -> dict:
     """Full pipeline: route -> generate/validate/execute (with bounded
@@ -698,11 +741,40 @@ def answer(question: str, period: str = "since_launch",
 
     period: 'since_launch' (default) or 'all' — matches the dashboard filter.
     history: optional list of {'role','content'} for follow-up questions.
+    Identical repeat questions are served from cache (same period +
+    conversation context) — the underlying parquet is static.
     """
+    global _TIMINGS
+    t_start = time.perf_counter()
+    _TIMINGS = {}
+    llm0_calls, llm0_sec = _LLM_STATS["calls"], _LLM_STATS["seconds"]
+
+    key = _cache_key(question, period, history)
+    if os.environ.get("ASK_DATA_CACHE", "1") != "0":
+        hit = _ANSWER_CACHE.get(key)
+        # holding a ref to the LLM callable prevents id() reuse collisions
+        if hit is not None and hit[0] is _llm:
+            _TIMINGS.update(
+                {"total_ms": round((time.perf_counter()-t_start)*1000, 1),
+                 "cache_hit": True})
+            return hit[1]
+
+    def _finish(out: dict) -> dict:
+        _TIMINGS["total_ms"] = round((time.perf_counter() - t_start) * 1000, 1)
+        _TIMINGS["llm_calls"] = _LLM_STATS["calls"] - llm0_calls
+        _TIMINGS["llm_ms"] = round((_LLM_STATS["seconds"] - llm0_sec) * 1000, 1)
+        if os.environ.get("ASK_DATA_CACHE", "1") != "0":
+            if len(_ANSWER_CACHE) >= _ANSWER_CACHE_MAX:
+                _ANSWER_CACHE.clear()
+            _ANSWER_CACHE[key] = (_llm, out)
+        return out
+
+    t = time.perf_counter()
     kind = _route_question(question, history)
+    _TIMINGS["routing_ms"] = round((time.perf_counter() - t) * 1000, 2)
 
     if kind == "clarify":
-        return {"sql": "", "result": pd.DataFrame(),
+        return _finish({"sql": "", "result": pd.DataFrame(),
                 "explanation": ("Could you be more specific? I can answer "
                                 "questions about orders, revenue/GMV, "
                                 "contribution margin, cities, customers, "
@@ -710,25 +782,32 @@ def answer(question: str, period: str = "since_launch",
                                 "free-delivery experiment, forecasts and "
                                 "night-fee scenarios — e.g. 'Which city has "
                                 "the worst night margin?'"),
-                "model": None, "period": period, "kind": "clarify"}
+                "model": None, "period": period, "kind": "clarify"})
     if kind == "out_of_scope":
-        return {"sql": "", "result": pd.DataFrame(),
+        return _finish({"sql": "", "result": pd.DataFrame(),
                 "explanation": ("That question is outside what this dataset "
                                 "can answer — it covers Zippto orders, "
                                 "customers, stores, riders, costs and the "
                                 "night-delivery experiment only. Try asking "
                                 "about orders, margin, cities, refunds, "
                                 "the experiment, or night economics."),
-                "model": None, "period": period, "kind": "out_of_scope"}
+                "model": None, "period": period, "kind": "out_of_scope"})
 
+    t = time.perf_counter()
     con = _get_con()
     try:
         _, cols = _schema(con)
+        _TIMINGS["schema_ms"] = round((time.perf_counter() - t) * 1000, 2)
         if kind == "analytics":
-            return _analytics_answer(question, period, history, con)
+            t = time.perf_counter()
+            out = _analytics_answer(question, period, history, con)
+            _TIMINGS["analytics_ms"] = round(
+                (time.perf_counter() - t) * 1000, 1)
+            return _finish(out)
 
         feedback = None
         last_err = None
+        t = time.perf_counter()
         for attempt in range(MAX_SQL_ATTEMPTS):
             try:
                 prompt_sql = generate_sql(question, period, history,
@@ -746,11 +825,17 @@ def answer(question: str, period: str = "since_launch",
             raise RuntimeError(
                 f"Could not generate a valid query after {MAX_SQL_ATTEMPTS} "
                 f"attempts. Last error: {last_err}")
+        _TIMINGS["sql_gen_exec_ms"] = round(
+            (time.perf_counter() - t) * 1000, 1)
+        _TIMINGS["sql_attempts"] = attempt + 1
 
+        t = time.perf_counter()
         result_md = df.to_markdown(index=False) if len(df) else "(no rows)"
         explanation = explain(question, sql, result_md, history=history)
-        return {"sql": sql, "result": df, "explanation": explanation,
-                "model": last_model(), "period": period, "kind": "sql"}
+        _TIMINGS["explain_ms"] = round((time.perf_counter() - t) * 1000, 1)
+        return _finish({"sql": sql, "result": df, "explanation": explanation,
+                        "model": last_model(), "period": period,
+                        "kind": "sql"})
     finally:
         con.close()
 
